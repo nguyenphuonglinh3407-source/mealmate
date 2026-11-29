@@ -311,6 +311,25 @@ function bindEvents() {
     }, 300);
   });
 
+  // Nút tìm quán gần tôi trên Google Maps (Geolocation)
+  dom.btnFindMaps.addEventListener('click', handleFindMapsClick);
+
+  // Form nhập khu vực thủ công khi từ chối quyền hoặc lỗi GPS
+  dom.manualLocationForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const dish = state.currentPrize;
+    if (!dish) return;
+
+    const area = dom.manualLocationInput.value.trim();
+    if (area) {
+      // Nhớ khu vực người dùng đã nhập vào localStorage để lần sau khỏi nhập lại (KHÔNG lưu tọa độ GPS)
+      localStorage.setItem(USER_AREA_STORAGE_KEY, area);
+      openGoogleMaps(dish, null, area);
+    } else {
+      openGoogleMaps(dish, null, null);
+    }
+  });
+
   // Xóa lịch sử
   dom.btnClearHistory.addEventListener('click', () => {
     if (confirm('Bạn có chắc muốn xóa sạch lịch sử các lần gắp vừa rồi không? 🧹')) {
@@ -595,13 +614,96 @@ function showResultModal(dish) {
   // Câu bình luận hài hước
   dom.modalDishComment.textContent = `"${dish.comment}"`;
 
-  // Đường link Google Maps tìm quán gần tôi (không dùng API key)
-  const mapsQuery = encodeURIComponent(`${dish.name} gần tôi`);
-  dom.btnFindMaps.href = `https://www.google.com/maps/search/?api=1&query=${mapsQuery}`;
+  // Đặt lại trạng thái nút tìm quán và ẩn hộp nhập thủ công
+  state.isLocating = false;
+  dom.btnFindMaps.disabled = false;
+  dom.btnFindMaps.innerHTML = '<span class="icon" aria-hidden="true">📍</span> Tìm quán gần tôi trên Google Maps';
+  dom.manualLocationBox.style.display = 'none';
+  dom.manualLocationInput.value = localStorage.getItem(USER_AREA_STORAGE_KEY) || '';
 
   // Bật modal
   dom.resultModal.style.display = 'flex';
   dom.btnFindMaps.focus();
+}
+
+/**
+ * Xử lý khi người dùng bấm nút "Tìm quán gần tôi trên Google Maps"
+ */
+function handleFindMapsClick() {
+  const dish = state.currentPrize;
+  if (!dish || state.isLocating) return;
+
+  state.isLocating = true;
+  dom.btnFindMaps.disabled = true;
+  dom.btnFindMaps.innerHTML = '<span class="icon" aria-hidden="true">📡</span> Đang định vị...';
+  dom.manualLocationBox.style.display = 'none';
+
+  function resetButton() {
+    state.isLocating = false;
+    dom.btnFindMaps.disabled = false;
+    dom.btnFindMaps.innerHTML = '<span class="icon" aria-hidden="true">📍</span> Tìm quán gần tôi trên Google Maps';
+  }
+
+  // Kiểm tra trình duyệt có hỗ trợ Geolocation không
+  if (!navigator.geolocation) {
+    resetButton();
+    showManualAreaFallback('Trình duyệt này chưa hỗ trợ định vị GPS 🧭 Bạn hãy nhập khu vực đang ở dưới đây nhé:');
+    return;
+  }
+
+  // Gọi Geolocation với timeout 10 giây và enableHighAccuracy: true
+  navigator.geolocation.getCurrentPosition(
+    (position) => {
+      resetButton();
+      openGoogleMaps(dish, position.coords);
+    },
+    (error) => {
+      resetButton();
+      handleGeolocationError(error);
+    },
+    {
+      enableHighAccuracy: true,
+      timeout: 10000,
+      maximumAge: 0
+    }
+  );
+}
+
+/**
+ * Xử lý thông báo lỗi hài hước và hiện ô nhập khu vực thủ công
+ */
+function handleGeolocationError(error) {
+  let msg = '';
+  let showGuide = false;
+
+  // error.PERMISSION_DENIED = 1
+  if (error && (error.code === 1 || error.code === error.PERMISSION_DENIED)) {
+    msg = 'Ối! Bạn chưa cấp quyền vị trí cho MealMate kìa! 🙈 Vui lòng bật lại quyền hoặc nhập nhanh khu vực bạn đang đứng ở dưới:';
+    showGuide = true;
+  } else if (error && (error.code === 3 || error.code === error.TIMEOUT)) {
+    // error.TIMEOUT = 3
+    msg = 'Định vị hơi lâu như chờ crush nhắn tin vậy! 😴 Thôi để khỏi đói bụng, bạn nhập nhanh khu vực (ví dụ: Thái Nguyên, Cầu Giấy...) để mở Maps luôn nha:';
+  } else {
+    // error.POSITION_UNAVAILABLE = 2 hoặc lỗi khác
+    msg = 'Tín hiệu GPS đang trốn kỹ quá không tìm ra! 🧭 Nhập nhanh khu vực bạn đang ở để MealMate mở Google Maps chuẩn chỉ nhé:';
+  }
+
+  showManualAreaFallback(msg, showGuide);
+}
+
+/**
+ * Hiển thị khung nhập khu vực thủ công
+ */
+function showManualAreaFallback(message, showGuide = false) {
+  dom.manualLocationMsg.textContent = message;
+  dom.manualLocationGuide.style.display = showGuide ? 'block' : 'none';
+
+  // Lấy khu vực đã lưu trong localStorage nếu có (KHÔNG lưu tọa độ GPS)
+  const savedArea = localStorage.getItem(USER_AREA_STORAGE_KEY) || '';
+  dom.manualLocationInput.value = savedArea;
+
+  dom.manualLocationBox.style.display = 'flex';
+  dom.manualLocationInput.focus();
 }
 
 /**
@@ -695,7 +797,9 @@ function renderCatalog() {
     const card = document.createElement('article');
     card.className = 'dish-card';
 
-    const mapsQuery = encodeURIComponent(`${dish.name} gần tôi`);
+    const savedArea = localStorage.getItem(USER_AREA_STORAGE_KEY) || '';
+    const queryText = savedArea ? buildDishSearchQuery(dish, savedArea) : (buildDishSearchQuery(dish) + ' gần tôi');
+    const mapsQuery = encodeURIComponent(queryText);
 
     card.innerHTML = `
       <div class="dish-card-header">

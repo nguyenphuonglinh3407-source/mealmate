@@ -84,5 +84,101 @@
     "imageSource": "",
     "imageLicense": "AI Generated",
     "isAI": true
+  },
+  "cháo": {
+    "image": "images/groups/chao.webp",
+    "imageAlt": "Ảnh món cháo (Ảnh do AI tạo)",
+    "imageCredit": "Ảnh do AI tạo (Gemini)",
+    "imageSource": "",
+    "imageLicense": "AI Generated",
+    "isAI": true
+  },
+  "xôi": {
+    "image": "images/groups/xoi.webp",
+    "imageAlt": "Ảnh món xôi (Ảnh do AI tạo)",
+    "imageCredit": "Ảnh do AI tạo (Gemini)",
+    "imageSource": "",
+    "imageLicense": "AI Generated",
+    "isAI": true
+  },
+  "trà trái cây": {
+    "image": "images/groups/tra-trai-cay.webp",
+    "imageAlt": "Ảnh món trà trái cây (Ảnh do AI tạo)",
+    "imageCredit": "Ảnh do AI tạo (Gemini)",
+    "imageSource": "",
+    "imageLicense": "AI Generated",
+    "isAI": true
+  },
+  "bò nướng": {
+    "image": "images/groups/bo-nuong.webp",
+    "imageAlt": "Ảnh món bò nướng (Ảnh do AI tạo)",
+    "imageCredit": "Ảnh do AI tạo (Gemini)",
+    "imageSource": "",
+    "imageLicense": "AI Generated",
+    "isAI": true
+  },
+  "hải sản": {
+    "image": "images/groups/hai-san.webp",
+    "imageAlt": "Ảnh món hải sản (Ảnh do AI tạo)",
+    "imageCredit": "Ảnh do AI tạo (Gemini)",
+    "imageSource": "",
+    "imageLicense": "AI Generated",
+    "isAI": true
+  },
+  "lẩu thái": {
+    "image": "images/groups/lau-thai.webp",
+    "imageAlt": "Ảnh món lẩu thái (Ảnh do AI tạo)",
+    "imageCredit": "Ảnh do AI tạo (Gemini)",
+    "imageSource": "",
+    "imageLicense": "AI Generated",
+    "isAI": true
+  },
+  "miến": {
+    "image": "images/groups/mien.webp",
+    "imageAlt": "Ảnh món miến (Ảnh do AI tạo)",
+    "imageCredit": "Ảnh do AI tạo (Gemini)",
+    "imageSource": "",
+    "imageLicense": "AI Generated",
+    "isAI": true
+  },
+  "phở": {
+    "image": "images/groups/pho.webp",
+    "imageAlt": "Ảnh món phở (Ảnh do AI tạo)",
+    "imageCredit": "Ảnh do AI tạo (Gemini)",
+    "imageSource": "",
+    "imageLicense": "AI Generated",
+    "isAI": true
+  },
+  "bánh tráng": {
+    "image": "images/groups/banh-trang.webp",
+    "imageAlt": "Ảnh món bánh tráng (Ảnh do AI tạo)",
+    "imageCredit": "Ảnh do AI tạo (Gemini)",
+    "imageSource": "",
+    "imageLicense": "AI Generated",
+    "isAI": true
+  },
+  "bún chả": {
+    "image": "images/groups/bun-cha.webp",
+    "imageAlt": "Ảnh món bún chả (Ảnh do AI tạo)",
+    "imageCredit": "Ảnh do AI tạo (Gemini)",
+    "imageSource": "",
+    "imageLicense": "AI Generated",
+    "isAI": true
+  },
+  "bún mọc": {
+    "image": "images/groups/bun-moc.webp",
+    "imageAlt": "Ảnh món bún mọc (Ảnh do AI tạo)",
+    "imageCredit": "Ảnh do AI tạo (Gemini)",
+    "imageSource": "",
+    "imageLicense": "AI Generated",
+    "isAI": true
+  },
+  "bún riêu": {
+    "image": "images/groups/bun-rieu.webp",
+    "imageAlt": "Ảnh món bún riêu (Ảnh do AI tạo)",
+    "imageCredit": "Ảnh do AI tạo (Gemini)",
+    "imageSource": "",
+    "imageLicense": "AI Generated",
+    "isAI": true
   }
 }

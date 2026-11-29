@@ -68,6 +68,9 @@
             <button type="button" class="chip" data-category="dinner" role="radio" aria-checked="false">
               <span class="chip-emoji" aria-hidden="true">🍲</span> Ăn tối
             </button>
+            <button type="button" class="chip" data-category="hotpot" role="radio" aria-checked="false">
+              <span class="chip-emoji" aria-hidden="true">🫕</span> Lẩu
+            </button>
             <button type="button" class="chip" data-category="drink" role="radio" aria-checked="false">
               <span class="chip-emoji" aria-hidden="true">🧋</span> Đồ uống
             </button>
@@ -113,20 +116,24 @@
           </div>
         </div>
 
-        <div class="panel-card toggle-card">
-          <label class="toggle-container" for="veg-switch">
-            <div class="toggle-info">
-              <span class="toggle-emoji" aria-hidden="true">🥗</span>
-              <div>
-                <span class="toggle-label">Hôm nay ăn chay</span>
-                <span class="toggle-hint">Tự động loại bỏ thịt, tôm, cá để tâm hồn thanh tịnh</span>
-              </div>
-            </div>
-            <div class="switch-box">
-              <input type="checkbox" id="veg-switch" role="switch" aria-checked="false">
-              <span class="slider round"></span>
-            </div>
-          </label>
+        <div class="panel-card diet-card">
+          <div class="panel-title-row">
+            <h3 class="panel-title">
+              <span class="title-icon" aria-hidden="true">🥗</span>
+              3. Chế độ ăn:
+            </h3>
+          </div>
+          <div class="diet-selector" id="machine-diet-selector" role="radiogroup" aria-label="Chọn chế độ ăn">
+            <button type="button" class="diet-btn active" data-diet="all" role="radio" aria-checked="true">
+              <span class="diet-emoji" aria-hidden="true">🍱</span> Tất cả
+            </button>
+            <button type="button" class="diet-btn" data-diet="veg" role="radio" aria-checked="false">
+              <span class="diet-emoji" aria-hidden="true">🌱</span> Chỉ chay
+            </button>
+            <button type="button" class="diet-btn" data-diet="meat" role="radio" aria-checked="false">
+              <span class="diet-emoji" aria-hidden="true">🍖</span> Chỉ mặn
+            </button>
+          </div>
         </div>
 
         <!-- Tình trạng bộ lọc (hiển thị số món khả dụng) -->
@@ -210,7 +217,10 @@
                   </span>
                   <span class="btn-shadow"></span>
                 </button>
-                <div class="action-subtext">Nhấn phím Space hoặc bấm nút</div>
+                <div class="action-subtext" id="claw-match-status" aria-live="polite">
+                  Có 245 món phù hợp với bộ lọc của bạn
+                </div>
+                <div class="keyboard-hint" aria-hidden="true">Nhấn Space hoặc bấm nút để gắp</div>
               </div>
 
               <div class="coin-slot-wrap" aria-hidden="true">
@@ -277,21 +287,39 @@
 
       <!-- Bộ lọc trong kho món -->
       <div class="catalog-toolbar">
-        <div class="catalog-filter-chips" role="group" aria-label="Bộ lọc kho món">
-          <button type="button" class="cat-filter-btn active" data-cat="all">Tất cả</button>
-          <button type="button" class="cat-filter-btn" data-cat="breakfast">Ăn sáng (22)</button>
-          <button type="button" class="cat-filter-btn" data-cat="lunch">Ăn trưa (32)</button>
-          <button type="button" class="cat-filter-btn" data-cat="dinner">Ăn tối (26)</button>
-          <button type="button" class="cat-filter-btn" data-cat="drink">Đồ uống (22)</button>
-          <button type="button" class="cat-filter-btn" data-cat="snack">Ăn vặt (18)</button>
-          <button type="button" class="cat-filter-btn" data-cat="party">Món nhậu (18)</button>
-          <button type="button" class="cat-filter-btn veg-filter" data-cat="veg">Chỉ món chay (66)</button>
+        <div class="catalog-filter-chips" role="group" aria-label="Bộ lọc nhóm món">
+          <button type="button" class="cat-filter-btn active" data-cat="all">Tất cả (245)</button>
+          <button type="button" class="cat-filter-btn" data-cat="breakfast">🍳 Ăn sáng (45)</button>
+          <button type="button" class="cat-filter-btn" data-cat="lunch">🍛 Ăn trưa (65)</button>
+          <button type="button" class="cat-filter-btn" data-cat="dinner">🍲 Ăn tối (45)</button>
+          <button type="button" class="cat-filter-btn" data-cat="hotpot">🫕 Lẩu (20)</button>
+          <button type="button" class="cat-filter-btn" data-cat="drink">🧋 Đồ uống (22)</button>
+          <button type="button" class="cat-filter-btn" data-cat="snack">🍟 Ăn vặt (28)</button>
+          <button type="button" class="cat-filter-btn" data-cat="party">🍻 Món nhậu (20)</button>
         </div>
 
-        <div class="catalog-search-wrap">
-          <span class="search-icon" aria-hidden="true">🔍</span>
-          <input type="text" id="catalog-search-input" placeholder="Tìm tên món (phở, cơm, trà sữa...)" 
-                 aria-label="Tìm kiếm món ăn theo từ khóa">
+        <div class="catalog-toolbar-row">
+          <!-- Bộ chọn 3 trạng thái chế độ ăn trong Kho Món -->
+          <div class="catalog-diet-group" aria-label="Lọc theo chế độ ăn">
+            <span class="catalog-diet-label">Chế độ ăn:</span>
+            <div class="diet-selector catalog-diet-selector" id="catalog-diet-selector" role="radiogroup">
+              <button type="button" class="diet-btn active" data-diet="all" role="radio" aria-checked="true">
+                <span class="diet-emoji" aria-hidden="true">🍱</span> Tất cả
+              </button>
+              <button type="button" class="diet-btn" data-diet="veg" role="radio" aria-checked="false">
+                <span class="diet-emoji" aria-hidden="true">🌱</span> Chỉ chay
+              </button>
+              <button type="button" class="diet-btn" data-diet="meat" role="radio" aria-checked="false">
+                <span class="diet-emoji" aria-hidden="true">🍖</span> Chỉ mặn
+              </button>
+            </div>
+          </div>
+
+          <div class="catalog-search-wrap">
+            <span class="search-icon" aria-hidden="true">🔍</span>
+            <input type="text" id="catalog-search-input" placeholder="Tìm tên món (phở, lẩu, trà sữa...)" 
+                   aria-label="Tìm kiếm món ăn theo từ khóa">
+          </div>
         </div>
       </div>
 
@@ -471,6 +499,7 @@
 
         <div class="result-body">
           <div class="dish-avatar-circle" id="modal-avatar-circle">
+            <img id="modal-dish-img" class="dish-modal-img" src="" alt="" width="105" height="105" loading="lazy" style="display: none;">
             <span class="dish-huge-emoji" id="modal-dish-emoji">🍜</span>
           </div>
           
@@ -478,6 +507,7 @@
           
           <div class="dish-meta-tags">
             <span class="meta-tag price-tag" id="modal-dish-price">55.000 đ</span>
+            <span class="meta-tag group-tag" id="modal-dish-group" style="display: none;">👥 Ăn nhóm</span>
             <span class="meta-tag category-tag" id="modal-dish-category">Ăn trưa</span>
             <span class="meta-tag veg-tag" id="modal-dish-veg" style="display: none;">🌱 Món chay</span>
           </div>
@@ -491,6 +521,7 @@
           <button type="button" class="btn-action btn-find-maps" id="btn-find-maps">
             <span class="icon" aria-hidden="true">📍</span> Tìm quán gần tôi trên Google Maps
           </button>
+          <span class="search-preview-text" id="maps-search-preview">Đang tìm: quán phở bò</span>
           <span class="location-disclaimer">Vị trí chỉ dùng để mở Google Maps, MealMate không lưu lại.</span>
 
           <!-- Hộp dự phòng nhập khu vực thủ công khi từ chối quyền hoặc lỗi GPS -->
@@ -516,6 +547,18 @@
       <div class="capsule-shell-bottom" id="capsule-bottom" aria-hidden="true"></div>
     </div>
   </div>
+
+  <!-- Mục Nguồn ảnh (tự động lấy từ data/dishes.js) -->
+  <section class="image-credits-section" id="image-credits-section" aria-labelledby="image-credits-heading">
+    <div class="credits-container">
+      <h3 id="image-credits-heading" class="credits-title">
+        <span aria-hidden="true">📸</span> Nguồn ảnh món ăn
+      </h3>
+      <div id="image-credits-list" class="credits-list">
+        <!-- Render tự động bằng JS -->
+      </div>
+    </div>
+  </section>
 
   <!-- Footer -->
   <footer class="app-footer" role="contentinfo">

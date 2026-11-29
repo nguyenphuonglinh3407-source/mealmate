@@ -14,3 +14,6 @@ worker/.dev.vars
 .env.*
 *.secret
 .wrangler/
+
+# Ảnh gốc chưa nén (chỉ commit ảnh WebP trong images/dishes/)
+images/raw/

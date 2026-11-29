@@ -12,11 +12,12 @@ import { initFridge } from './fridge.js';
 // 1. TRẠNG THÁI ỨNG DỤNG (APP STATE)
 // ============================================================================
 const USER_AREA_STORAGE_KEY = 'mealmate_user_area';
+const USER_DIET_STORAGE_KEY = 'mealmate_diet_filter';
 
 const state = {
-  selectedCategory: 'all',     // 'all' | 'breakfast' | 'lunch' | 'dinner' | 'drink' | 'snack' | 'party'
+  selectedCategory: 'all',     // 'all' | 'breakfast' | 'lunch' | 'dinner' | 'hotpot' | 'drink' | 'snack' | 'party'
   maxBudget: 999999,          // Ngân sách tối đa (VND)
-  onlyVegetarian: false,      // Chỉ món chay
+  diet: localStorage.getItem(USER_DIET_STORAGE_KEY) || 'all', // 'all' | 'veg' | 'meat'
   isClawing: false,           // Đang trong tiến trình gắp (khóa nút)
   isLocating: false,          // Đang trong tiến trình định vị GPS
   activeTab: 'machine',       // 'machine' | 'catalog'
@@ -41,7 +42,7 @@ const dom = {
   presetBtns: document.querySelectorAll('.preset-btn'),
   budgetSlider: document.getElementById('budget-slider'),
   budgetDisplay: document.getElementById('budget-display'),
-  vegSwitch: document.getElementById('veg-switch'),
+  machineDietBtns: document.querySelectorAll('#machine-diet-selector .diet-btn'),
   matchingCount: document.getElementById('matching-count'),
 
   // Các bộ phận máy gắp
@@ -52,6 +53,7 @@ const dom = {
   plushiePit: document.getElementById('plushie-pit'),
   machineJoystick: document.getElementById('machine-joystick'),
   btnClaw: document.getElementById('btn-claw'),
+  clawMatchStatus: document.getElementById('claw-match-status'),
   prizeChuteDoor: document.getElementById('prize-chute-door'),
 
   // Lịch sử
@@ -61,6 +63,7 @@ const dom = {
   // Kho món
   dishGrid: document.getElementById('dish-grid'),
   catFilterBtns: document.querySelectorAll('.cat-filter-btn'),
+  catalogDietBtns: document.querySelectorAll('#catalog-diet-selector .diet-btn'),
   catalogSearchInput: document.getElementById('catalog-search-input'),
   catalogCountBadge: document.getElementById('catalog-count-badge'),
 
@@ -75,23 +78,41 @@ const dom = {
   modalRarityName: document.getElementById('modal-rarity-name'),
   modalRarityStars: document.getElementById('modal-rarity-stars'),
   modalDishEmoji: document.getElementById('modal-dish-emoji'),
+  modalDishImg: document.getElementById('modal-dish-img'),
   modalDishName: document.getElementById('modal-dish-name'),
   modalDishPrice: document.getElementById('modal-dish-price'),
+  modalDishGroup: document.getElementById('modal-dish-group'),
   modalDishCategory: document.getElementById('modal-dish-category'),
   modalDishVeg: document.getElementById('modal-dish-veg'),
   modalDishComment: document.getElementById('modal-dish-comment'),
   btnFindMaps: document.getElementById('btn-find-maps'),
+  mapsSearchPreview: document.getElementById('maps-search-preview'),
   manualLocationBox: document.getElementById('manual-location-box'),
   manualLocationMsg: document.getElementById('manual-location-msg'),
   manualLocationGuide: document.getElementById('manual-location-guide'),
   manualLocationForm: document.getElementById('manual-location-form'),
   manualLocationInput: document.getElementById('manual-location-input'),
-  btnRegrap: document.getElementById('btn-regrap')
+  btnRegrap: document.getElementById('btn-regrap'),
+
+  // Mục Nguồn ảnh
+  imageCreditsList: document.getElementById('image-credits-list')
 };
 
 // ============================================================================
 // 3. HÀM TIỆN ÍCH
 // ============================================================================
+
+/**
+ * Thoát ký tự HTML đặc biệt để tránh lỗi render thuộc tính
+ */
+function escapeHtml(str) {
+  if (!str) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
 /**
  * Định dạng số tiền VND (Ví dụ: 50.000 đ)
@@ -108,6 +129,7 @@ function getCategoryLabel(category) {
     case 'breakfast': return 'Ăn sáng';
     case 'lunch': return 'Ăn trưa';
     case 'dinner': return 'Ăn tối';
+    case 'hotpot': return 'Lẩu';
     case 'drink': return 'Đồ uống';
     case 'snack': return 'Ăn vặt';
     case 'party': return 'Món nhậu';
@@ -130,31 +152,43 @@ function sleep(ms) {
 }
 
 /**
- * Lấy tiền tố tìm kiếm ("quán", "nhà hàng"...) phù hợp theo nhóm món
+ * Lấy từ khóa tìm kiếm ngắn gọn cho món ăn:
+ * - Ưu tiên searchKeyword trong data/dishes.js
+ * - Nếu chưa có searchKeyword thì dùng tên đầy đủ (hoặc rút gọn tối đa 3 từ đầu)
  */
-function getSearchPrefix(dish) {
-  if (!dish) return 'quán ';
-  if (dish.category === 'drink') return 'quán ';
-  if (dish.category === 'snack') return 'quán ';
-  if (dish.category === 'party') return dish.price >= 150000 ? 'quán nhậu ' : 'quán ';
-  if (dish.category === 'dinner' && dish.price >= 150000) return 'nhà hàng ';
-  return 'quán ';
+function getDishKeyword(dish) {
+  if (!dish) return '';
+  if (dish.searchKeyword && dish.searchKeyword.trim()) {
+    return dish.searchKeyword.trim();
+  }
+  return dish.name;
 }
 
 /**
- * Xây dựng chuỗi từ khóa tìm kiếm món ăn trên Google Maps
+ * Xây dựng chuỗi từ khóa tìm kiếm món ăn trên Google Maps:
+ * - Có khu vực thủ công: "<searchKeyword> <khu vực>"
+ * - Có tọa độ GPS / tìm mặc định: "quán <searchKeyword>" (món lẩu dùng "quán lẩu ...")
  */
 function buildDishSearchQuery(dish, area = '') {
   if (!dish) return '';
-  const prefix = getSearchPrefix(dish);
+  const keyword = getDishKeyword(dish);
+
+  // Khi người dùng nhập khu vực thủ công (không có tọa độ)
   if (area && area.trim()) {
-    return `${prefix}${dish.name} ${area.trim()}`;
+    return `${keyword} ${area.trim()}`;
   }
-  return `${prefix}${dish.name}`;
+
+  // Khi tìm quán gần tôi / theo tọa độ GPS
+  if (dish.category === 'hotpot') {
+    const lowerKw = keyword.toLowerCase();
+    return lowerKw.startsWith('lẩu') ? `quán ${keyword}` : `quán lẩu ${keyword}`;
+  }
+
+  return `quán ${keyword}`;
 }
 
 /**
- * Mở Google Maps theo tọa độ GPS chính xác hoặc theo khu vực thủ công
+ * Mở Google Maps theo tọa độ GPS chính xác (15z) hoặc theo khu vực thủ công
  */
 function openGoogleMaps(dish, coords = null, area = null) {
   if (!dish) return;
@@ -162,10 +196,10 @@ function openGoogleMaps(dish, coords = null, area = null) {
   let mapsUrl = '';
 
   if (coords && coords.latitude && coords.longitude) {
-    // Tìm tại đúng tọa độ GPS của người dùng với zoom 16z
-    mapsUrl = `https://www.google.com/maps/search/${encodeURIComponent(query)}/@${coords.latitude},${coords.longitude},16z`;
+    // Tìm tại đúng tọa độ GPS của người dùng với zoom 15z
+    mapsUrl = `https://www.google.com/maps/search/${encodeURIComponent(query)}/@${coords.latitude},${coords.longitude},15z`;
   } else if (area && area.trim()) {
-    // Tìm theo khu vực người dùng nhập tay (ví dụ: Thái Nguyên)
+    // Tìm theo khu vực người dùng nhập tay: "<searchKeyword> <khu vực>"
     mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
   } else {
     // Dự phòng tìm gần tôi
@@ -185,6 +219,9 @@ function init() {
   // Điền các bóng thú bông ngẫu nhiên vào đáy buồng kính
   populatePlushiePit();
 
+  // Đồng bộ giao diện bộ chọn chế độ ăn ban đầu
+  syncDietSelectorUI(state.diet);
+
   // Cập nhật số lượng món khớp bộ lọc ban đầu
   updateFilterState();
 
@@ -195,11 +232,37 @@ function init() {
   renderCatalog();
   updateCatalogButtonCounts();
 
+  // Hiển thị mục Nguồn ảnh ở cuối trang
+  renderImageCredits();
+
   // Khởi tạo tính năng Tủ Lạnh Thần Kỳ AI
   initFridge();
 
   // Đăng ký các sự kiện tương tác
   bindEvents();
+}
+
+/**
+ * Đồng bộ trạng thái active của các nút chọn chế độ ăn ở cả 2 tab
+ */
+function syncDietSelectorUI(dietValue) {
+  const allDietBtns = [...dom.machineDietBtns, ...dom.catalogDietBtns];
+  allDietBtns.forEach(btn => {
+    const isCurrent = btn.dataset.diet === dietValue;
+    btn.classList.toggle('active', isCurrent);
+    btn.setAttribute('aria-checked', isCurrent ? 'true' : 'false');
+  });
+}
+
+/**
+ * Thiết lập chế độ ăn, lưu vào localStorage và cập nhật mọi bộ lọc
+ */
+function setDietFilter(dietValue) {
+  state.diet = dietValue;
+  localStorage.setItem(USER_DIET_STORAGE_KEY, dietValue);
+  syncDietSelectorUI(dietValue);
+  updateFilterState();
+  renderCatalog();
 }
 
 /**
@@ -275,11 +338,17 @@ function bindEvents() {
     updateFilterState();
   });
 
-  // Công tắc món chay
-  dom.vegSwitch.addEventListener('change', (e) => {
-    state.onlyVegetarian = e.target.checked;
-    dom.vegSwitch.setAttribute('aria-checked', state.onlyVegetarian ? 'true' : 'false');
-    updateFilterState();
+  // Lắng nghe bộ chọn 3 trạng thái chế độ ăn (Máy Gắp & Kho Món)
+  dom.machineDietBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      setDietFilter(btn.dataset.diet);
+    });
+  });
+
+  dom.catalogDietBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      setDietFilter(btn.dataset.diet);
+    });
   });
 
   // Nút GẮP! to bự
@@ -399,34 +468,59 @@ function updateBudgetDisplay() {
 }
 
 /**
- * Cập nhật trạng thái bộ lọc và đếm số món có sẵn
+ * Cập nhật trạng thái bộ lọc và đếm số món có sẵn trong thời gian thực
  */
 function updateFilterState() {
   const availableDishes = getFilteredDishes({
     category: state.selectedCategory,
     maxBudget: state.maxBudget,
-    onlyVegetarian: state.onlyVegetarian
+    diet: state.diet
   });
 
+  const count = availableDishes.length;
   const poolStatusEl = document.querySelector('.pool-status');
+  const catName = getCategoryLabel(state.selectedCategory);
+  const dietText = state.diet === 'veg' ? ' chay' : (state.diet === 'meat' ? ' mặn' : '');
 
-  if (availableDishes.length === 0) {
+  if (count === 0) {
     dom.btnClaw.disabled = true;
-    const catName = getCategoryLabel(state.selectedCategory);
+    if (dom.clawMatchStatus) {
+      dom.clawMatchStatus.textContent = 'Ối giời! Không có món nào phù hợp bộ lọc rồi! Nới ví hoặc đổi chế độ ăn tí nha 💸';
+      dom.clawMatchStatus.className = 'action-subtext subtext-empty';
+    }
     if (poolStatusEl) {
       poolStatusEl.innerHTML = `
         <span class="pool-icon" aria-hidden="true">💸</span>
-        Ối giời! Ví hơi thắt lưng buộc bụng rồi! Không có món ${catName !== 'Khác' ? catName : ''} nào dưới ${formatVND(state.maxBudget)} ${state.onlyVegetarian ? 'chay ' : ''}đâu bạn ơi! Hãy tăng ngân sách tí nha! 🥺
+        Ối giời! Ví hơi thắt lưng buộc bụng rồi! Không có món ${catName !== 'Khác' ? catName : ''}${dietText} nào dưới ${formatVND(state.maxBudget)} đâu bạn ơi! Hãy tăng ngân sách tí nha! 🥺
       `;
       poolStatusEl.style.backgroundColor = '#ffdcd7';
       poolStatusEl.style.color = '#8b2b1d';
     }
+  } else if (count === 1) {
+    dom.btnClaw.disabled = false;
+    if (dom.clawMatchStatus) {
+      dom.clawMatchStatus.textContent = 'Có 1 món duy nhất phù hợp! Cân nhắc nới bộ lọc để có thêm bất ngờ nhé 🎲';
+      dom.clawMatchStatus.className = 'action-subtext subtext-single';
+    }
+    if (poolStatusEl) {
+      poolStatusEl.innerHTML = `
+        <span class="pool-icon" aria-hidden="true">🎯</span>
+        Chỉ còn đúng <strong id="matching-count">1</strong> món phù hợp! Cân nhắc nới bộ lọc nếu bạn muốn máy gắp nhiều bất ngờ hơn nha!
+      `;
+      dom.matchingCount = document.getElementById('matching-count');
+      poolStatusEl.style.backgroundColor = '#fff4ce';
+      poolStatusEl.style.color = '#7a5a15';
+    }
   } else {
     dom.btnClaw.disabled = false;
+    if (dom.clawMatchStatus) {
+      dom.clawMatchStatus.textContent = `Có ${count} món phù hợp với bộ lọc của bạn`;
+      dom.clawMatchStatus.className = 'action-subtext';
+    }
     if (poolStatusEl) {
       poolStatusEl.innerHTML = `
         <span class="pool-icon" aria-hidden="true">🎲</span>
-        Đang có <strong id="matching-count">${availableDishes.length}</strong> món trong máy gắp sẵn sàng phục vụ bạn!
+        Đang có <strong id="matching-count">${count}</strong> món trong máy gắp sẵn sàng phục vụ bạn!
       `;
       dom.matchingCount = document.getElementById('matching-count');
       poolStatusEl.style.backgroundColor = 'var(--lavender-purple)';
@@ -453,11 +547,11 @@ async function handleStartClaw() {
   const dishPool = getFilteredDishes({
     category: state.selectedCategory,
     maxBudget: state.maxBudget,
-    onlyVegetarian: state.onlyVegetarian
+    diet: state.diet
   });
 
   if (dishPool.length === 0) {
-    alert('Không tìm thấy món nào phù hợp với bộ lọc hiện tại! Bạn hãy nới lỏng ngân sách hoặc chọn lại nhóm nhé! 🥺');
+    alert('Không tìm thấy món nào phù hợp với bộ lọc hiện tại! Bạn hãy nới lỏng ngân sách hoặc đổi chế độ ăn nhé! 🥺');
     return;
   }
 
@@ -598,10 +692,31 @@ function showResultModal(dish) {
   dom.modalRarityName.textContent = rarity.name;
   dom.modalRarityStars.textContent = rarity.stars;
 
-  // Chi tiết món ăn
+  // Chi tiết món ăn (Ảnh nếu có, lỗi hoặc chưa có thì fallback về emoji)
   dom.modalDishEmoji.textContent = dish.emoji;
+  if (dish.image && dom.modalDishImg) {
+    dom.modalDishImg.onerror = () => {
+      dom.modalDishImg.style.display = 'none';
+      dom.modalDishEmoji.style.display = 'inline';
+    };
+    dom.modalDishImg.src = dish.image;
+    dom.modalDishImg.alt = dish.imageAlt || dish.name;
+    dom.modalDishImg.style.display = 'block';
+    dom.modalDishEmoji.style.display = 'none';
+  } else {
+    if (dom.modalDishImg) {
+      dom.modalDishImg.style.display = 'none';
+      dom.modalDishImg.removeAttribute('src');
+    }
+    dom.modalDishEmoji.style.display = 'inline';
+  }
   dom.modalDishName.textContent = dish.name;
-  dom.modalDishPrice.textContent = formatVND(dish.price);
+  
+  const isHotpot = dish.category === 'hotpot';
+  dom.modalDishPrice.textContent = isHotpot ? `${formatVND(dish.price)} / người` : formatVND(dish.price);
+  if (dom.modalDishGroup) {
+    dom.modalDishGroup.style.display = isHotpot ? 'inline-block' : 'none';
+  }
   dom.modalDishCategory.textContent = getCategoryLabel(dish.category);
 
   // Hiển thị huy hiệu chay nếu có
@@ -614,10 +729,13 @@ function showResultModal(dish) {
   // Câu bình luận hài hước
   dom.modalDishComment.textContent = `"${dish.comment}"`;
 
-  // Đặt lại trạng thái nút tìm quán và ẩn hộp nhập thủ công
+  // Đặt lại trạng thái nút tìm quán, hiển thị từ khóa đang tìm và ẩn hộp nhập thủ công
   state.isLocating = false;
   dom.btnFindMaps.disabled = false;
   dom.btnFindMaps.innerHTML = '<span class="icon" aria-hidden="true">📍</span> Tìm quán gần tôi trên Google Maps';
+  if (dom.mapsSearchPreview) {
+    dom.mapsSearchPreview.textContent = `Đang tìm: ${buildDishSearchQuery(dish)}`;
+  }
   dom.manualLocationBox.style.display = 'none';
   dom.manualLocationInput.value = localStorage.getItem(USER_AREA_STORAGE_KEY) || '';
 
@@ -736,8 +854,15 @@ function renderHistory() {
     const rarityText = item.rarity ? item.rarity.textColor : '#5B4636';
     const rarityName = item.rarity ? item.rarity.name : 'Bình dân';
 
+    const dishRef = DISHES.find(d => d.id === item.id);
+    const imgSrc = item.image || (dishRef && dishRef.image) || null;
+    const imgAlt = item.imageAlt || (dishRef && dishRef.imageAlt) || item.name;
+    const mediaHtml = imgSrc
+      ? `<img class="history-item-img" src="${escapeHtml(imgSrc)}" alt="${escapeHtml(imgAlt)}" width="48" height="48" loading="lazy" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"><div class="history-item-emoji" style="display: none;">${item.emoji}</div>`
+      : `<div class="history-item-emoji">${item.emoji}</div>`;
+
     card.innerHTML = `
-      <div class="history-item-emoji">${item.emoji}</div>
+      ${mediaHtml}
       <div class="history-item-details">
         <h4 class="history-item-name" title="${item.name}">${item.name}</h4>
         <div class="history-item-meta">
@@ -763,11 +888,14 @@ function renderCatalog() {
 
   const filtered = DISHES.filter(dish => {
     // Lọc danh mục
-    let matchCat = true;
-    if (cat === 'veg') {
-      matchCat = dish.vegetarian === true;
-    } else if (cat !== 'all') {
-      matchCat = dish.category === cat;
+    let matchCat = (cat === 'all') || (dish.category === cat);
+
+    // Lọc theo chế độ ăn 3 trạng thái ('all' | 'veg' | 'meat')
+    let matchDiet = true;
+    if (state.diet === 'veg') {
+      matchDiet = dish.vegetarian === true;
+    } else if (state.diet === 'meat') {
+      matchDiet = dish.vegetarian === false;
     }
 
     // Lọc từ khóa tìm kiếm
@@ -777,7 +905,7 @@ function renderCatalog() {
                     dish.comment.toLowerCase().includes(keyword);
     }
 
-    return matchCat && matchSearch;
+    return matchCat && matchDiet && matchSearch;
   });
 
   dom.catalogCountBadge.textContent = filtered.length;
@@ -786,7 +914,7 @@ function renderCatalog() {
   if (filtered.length === 0) {
     dom.dishGrid.innerHTML = `
       <div class="history-empty" style="grid-column: 1 / -1;">
-        Không tìm thấy món ăn nào khớp với từ khóa "${keyword}". Thử tìm món khác nha! 🥑
+        Không tìm thấy món ăn nào khớp với bộ lọc hoặc từ khóa "${keyword}". Thử đổi chế độ ăn hoặc tìm món khác nha! 🥑
       </div>
     `;
     return;
@@ -801,19 +929,31 @@ function renderCatalog() {
     const queryText = savedArea ? buildDishSearchQuery(dish, savedArea) : (buildDishSearchQuery(dish) + ' gần tôi');
     const mapsQuery = encodeURIComponent(queryText);
 
+    const isHotpot = dish.category === 'hotpot';
+    const priceDisplay = isHotpot ? `${formatVND(dish.price)} / người` : formatVND(dish.price);
+    const groupBadge = isHotpot ? '<span class="badge-group-dish">👥 Ăn nhóm</span>' : '';
+
+    const cardMediaHtml = dish.image
+      ? `<div class="dish-card-media">
+           <img class="dish-card-img" src="${escapeHtml(dish.image)}" alt="${escapeHtml(dish.imageAlt || dish.name)}" width="72" height="72" loading="lazy" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+           <div class="dish-card-emoji-box" aria-hidden="true" style="display: none;">${dish.emoji}</div>
+         </div>`
+      : `<div class="dish-card-emoji-box" aria-hidden="true">${dish.emoji}</div>`;
+
     card.innerHTML = `
       <div class="dish-card-header">
-        <div class="dish-card-emoji-box" aria-hidden="true">${dish.emoji}</div>
+        ${cardMediaHtml}
         <div class="dish-card-badges">
           <span class="badge-rarity" style="background-color: ${rarity.bgColor}; color: ${rarity.textColor};">
             ${rarity.icon} ${rarity.name}
           </span>
+          ${groupBadge}
           ${dish.vegetarian ? '<span class="badge-veg">🌱 Chay</span>' : ''}
         </div>
       </div>
 
       <h3 class="dish-card-title">${dish.name}</h3>
-      <div class="dish-card-price">${formatVND(dish.price)}</div>
+      <div class="dish-card-price">${priceDisplay}</div>
       <p class="dish-card-comment">"${dish.comment}"</p>
 
       <div class="dish-card-footer">
@@ -842,22 +982,62 @@ function updateCatalogButtonCounts() {
     breakfast: DISHES.filter(d => d.category === 'breakfast').length,
     lunch: DISHES.filter(d => d.category === 'lunch').length,
     dinner: DISHES.filter(d => d.category === 'dinner').length,
+    hotpot: DISHES.filter(d => d.category === 'hotpot').length,
     drink: DISHES.filter(d => d.category === 'drink').length,
     snack: DISHES.filter(d => d.category === 'snack').length,
-    party: DISHES.filter(d => d.category === 'party').length,
-    veg: DISHES.filter(d => d.vegetarian).length,
+    party: DISHES.filter(d => d.category === 'party').length
   };
 
   dom.catFilterBtns.forEach(btn => {
     const cat = btn.dataset.cat;
     if (cat === 'all') btn.textContent = `Tất cả (${counts.all})`;
-    else if (cat === 'breakfast') btn.textContent = `Ăn sáng (${counts.breakfast})`;
-    else if (cat === 'lunch') btn.textContent = `Ăn trưa (${counts.lunch})`;
-    else if (cat === 'dinner') btn.textContent = `Ăn tối (${counts.dinner})`;
-    else if (cat === 'drink') btn.textContent = `Đồ uống (${counts.drink})`;
-    else if (cat === 'snack') btn.textContent = `Ăn vặt (${counts.snack})`;
-    else if (cat === 'party') btn.textContent = `Món nhậu (${counts.party})`;
-    else if (cat === 'veg') btn.textContent = `Chỉ món chay (${counts.veg})`;
+    else if (cat === 'breakfast') btn.textContent = `🍳 Ăn sáng (${counts.breakfast})`;
+    else if (cat === 'lunch') btn.textContent = `🍛 Ăn trưa (${counts.lunch})`;
+    else if (cat === 'dinner') btn.textContent = `🍲 Ăn tối (${counts.dinner})`;
+    else if (cat === 'hotpot') btn.textContent = `🫕 Lẩu (${counts.hotpot})`;
+    else if (cat === 'drink') btn.textContent = `🧋 Đồ uống (${counts.drink})`;
+    else if (cat === 'snack') btn.textContent = `🍟 Ăn vặt (${counts.snack})`;
+    else if (cat === 'party') btn.textContent = `🍻 Món nhậu (${counts.party})`;
+  });
+}
+
+// ============================================================================
+// 9. MỤC NGUỒN ẢNH TỰ ĐỘNG (IMAGE CREDITS)
+// ============================================================================
+
+/**
+ * Tự động tổng hợp nguồn ảnh từ imageCredit, imageSource, imageLicense của các món có ảnh
+ */
+function renderImageCredits() {
+  if (!dom.imageCreditsList) return;
+
+  const dishesWithImages = DISHES.filter(d => d.image);
+  if (dishesWithImages.length === 0) {
+    dom.imageCreditsList.innerHTML = `
+      <p class="credits-empty">
+        Hiện các món ăn đang hiển thị bằng emoji đáng yêu. Nguồn ảnh sẽ tự động cập nhật khi bạn thêm ảnh vào kho món.
+      </p>
+    `;
+    return;
+  }
+
+  dom.imageCreditsList.innerHTML = '';
+  dishesWithImages.forEach(dish => {
+    const item = document.createElement('div');
+    item.className = 'credit-item';
+
+    const creditText = dish.imageCredit ? `Ảnh: ${escapeHtml(dish.imageCredit)}` : 'Ảnh: Chưa rõ tác giả';
+    const licenseText = dish.imageLicense ? `(${escapeHtml(dish.imageLicense)})` : '';
+    const sourceHtml = dish.imageSource
+      ? `<a href="${escapeHtml(dish.imageSource)}" target="_blank" rel="noopener noreferrer" class="credit-source-link">Nguồn</a>`
+      : '';
+
+    item.innerHTML = `
+      <span>${dish.emoji} <strong>${escapeHtml(dish.name)}</strong>:</span>
+      <span>${creditText} ${licenseText}</span>
+      ${sourceHtml}
+    `;
+    dom.imageCreditsList.appendChild(item);
   });
 }
 

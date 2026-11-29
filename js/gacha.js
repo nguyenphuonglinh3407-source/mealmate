@@ -8,7 +8,7 @@ export const RARITY_CONFIG = {
     name: 'Bình dân',
     subtitle: 'Ngon - Bổ - Cực hạt dẻ',
     maxPrice: 30000,
-    weight: 45, // Tỉ lệ xuất hiện cao nhất
+    weight: 12, // Tỉ lệ xuất hiện cao nhất
     bgColor: '#B8EBD6', // Xanh bạc hà pastel
     textColor: '#245E47',
     capsuleColor: '#A8E6CF',
@@ -20,7 +20,7 @@ export const RARITY_CONFIG = {
     name: 'Ngon bất ngờ',
     subtitle: 'Vừa túi tiền, ấm lòng dạ dày',
     maxPrice: 50000,
-    weight: 30,
+    weight: 11,
     bgColor: '#FFE6A7', // Vàng bơ pastel
     textColor: '#6B5418',
     capsuleColor: '#FFD369',
@@ -32,7 +32,7 @@ export const RARITY_CONFIG = {
     name: 'Hơi sang nha',
     subtitle: 'Nâng tầm bữa ăn, chiều chuộng bản thân',
     maxPrice: 80000,
-    weight: 15,
+    weight: 10,
     bgColor: '#FFB6C8', // Hồng kẹo pastel
     textColor: '#732B3E',
     capsuleColor: '#FFAAA6',
@@ -44,7 +44,7 @@ export const RARITY_CONFIG = {
     name: 'Ví khóc thét',
     subtitle: 'Cơm áo gạo tiền xin đứng sang một bên!',
     maxPrice: 140000,
-    weight: 7,
+    weight: 9,
     bgColor: '#D4C6F5', // Tím lavender pastel
     textColor: '#4B367C',
     capsuleColor: '#C3B1E1',
@@ -56,7 +56,7 @@ export const RARITY_CONFIG = {
     name: 'Lương về mới dám',
     subtitle: 'Cực phẩm đại gia, ăn xong cạp đất một tuần',
     maxPrice: Infinity,
-    weight: 3, // Cực hiếm
+    weight: 8, // Cực hiếm
     bgColor: '#FFD199', // Cam đào ánh kim
     textColor: '#6E3A07',
     capsuleColor: '#FFBA7A',
@@ -97,13 +97,19 @@ export function rollGacha(dishPool) {
     return null;
   }
 
+  // Kiểm tra xem pool có chứa món ăn chính không để điều chỉnh tỉ trọng đồ uống khi gắp "Tất cả"
+  const hasFood = dishPool.some(d => d.category !== 'drink');
+
   // Gán trọng số cho từng món trong pool dựa vào độ hiếm
   const itemsWithWeights = dishPool.map(dish => {
     const rarity = getRarityByPrice(dish.price);
+    const weight = (hasFood && dish.category === 'drink')
+      ? rarity.weight * 0.35
+      : rarity.weight;
     return {
       dish,
       rarity,
-      weight: rarity.weight
+      weight
     };
   });
 

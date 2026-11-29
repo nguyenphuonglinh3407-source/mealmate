@@ -1,0 +1,15 @@
+{
+  "name": "mealmate",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "MealMate - Máy Gắp Thú Bông Ẩm Thực",
+  "scripts": {
+    "test": "node tests/gacha.test.js",
+    "import-images": "node scripts/import-images.js",
+    "check-images": "node scripts/check-images.js"
+  },
+  "devDependencies": {
+    "sharp": "^0.35.6"
+  }
+}

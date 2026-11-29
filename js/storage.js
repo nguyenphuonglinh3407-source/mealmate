@@ -36,6 +36,8 @@ export function addHistoryItem(dish) {
       category: dish.category,
       price: dish.price,
       emoji: dish.emoji,
+      image: dish.image || null,
+      imageAlt: dish.imageAlt || dish.name,
       rarity: dish.rarity ? {
         name: dish.rarity.name,
         bgColor: dish.rarity.bgColor,

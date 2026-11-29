@@ -4,13 +4,15 @@
 
 ## 1. Giới thiệu
 "Hôm nay ăn gì?" luôn là câu hỏi nan giải mỗi ngày. Web app "MealMate" biến việc chọn món ăn thành một trò chơi gắp thú bông vui nhộn:
-- Chọn nhóm món ăn theo thứ tự trong ngày: **Ăn sáng**, **Ăn trưa**, **Ăn tối**, **Đồ uống**, **Ăn vặt**, **Món nhậu**.
+- Chọn nhóm món ăn theo thứ tự trong ngày: **Ăn sáng**, **Ăn trưa**, **Ăn tối**, **Lẩu**, **Đồ uống**, **Ăn vặt**, **Món nhậu**.
 - Chọn ngân sách linh hoạt: Các mốc nhanh 20k, 30k, 50k, 80k, 120k, 200k+ hoặc kéo thanh trượt trực quan.
-- Tùy chọn lọc: Chỉ món chay.
+- Bộ chọn 3 trạng thái chế độ ăn: **Tất cả** | **Chỉ chay** | **Chỉ mặn**, đồng bộ giữa tab Máy Gắp và Kho Món, lưu cấu hình vào `localStorage`.
+- Hiển thị số lượng món phù hợp thời gian thực dưới nút GẮP (khóa nút nếu X = 0 kèm câu hài hước, nhắc nới bộ lọc nếu X = 1).
+- Quy ước nhóm món Lẩu: Giá tính theo mỗi người ăn (70.000đ - 180.000đ/người), có huy hiệu "Ăn nhóm" để phân biệt món ăn chung.
 - Hệ thống độ hiếm: Bình dân, Ngon bất ngờ, Hơi sang nha, Ví khóc thét, Lương về mới dám.
-- Tìm quán gần tôi: Kết nối trực tiếp bản đồ Google Maps theo món vừa trúng thưởng.
+- Tìm quán gần tôi: Kết nối trực tiếp bản đồ Google Maps theo món vừa trúng thưởng kèm Geolocation GPS và dự phòng nhập khu vực thủ công.
 - Lịch sử: Lưu trữ 10 lần gắp gần nhất trên trình duyệt qua `localStorage`.
-- Kho món: Xem toàn bộ 138 món ăn phong phú (22 món sáng, 32 món trưa, 26 món tối, 22 đồ uống, 18 ăn vặt, 18 món nhậu; trong đó có 66 món chay) kèm tìm kiếm từ khóa và lọc nhóm.
+- Kho món: Xem toàn bộ 245 món ăn phong phú (45 món sáng, 65 món trưa, 45 món tối, 20 món lẩu, 22 đồ uống, 28 ăn vặt, 20 món nhậu; trong đó có 68 món chay, 177 món mặn) kèm tìm kiếm từ khóa, lọc nhóm và chế độ ăn.
 - Tủ Lạnh Thần Kỳ AI: Chụp/chọn ảnh tủ lạnh để AI tự động nhận diện nguyên liệu và gợi ý món nấu ngay tại nhà.
 
 ## 2. Giao diện & Trải nghiệm
@@ -31,7 +33,7 @@ mealmate/
 │   ├── storage.js    # Quản lý lưu trữ lịch sử qua localStorage
 │   └── fridge.js     # Logic xử lý ảnh và gợi ý món AI
 ├── data/
-│   └── dishes.js     # Kho dữ liệu 138 món ăn độc lập
+│   └── dishes.js     # Kho dữ liệu 245 món ăn độc lập
 ├── worker/           # Cloudflare Worker proxy cho Gemini API
 │   ├── index.js
 │   ├── wrangler.toml
@@ -56,7 +58,7 @@ Do ứng dụng sử dụng HTML/CSS/JavaScript thuần (ES Modules):
 {
   id: 'b99',
   name: 'Tên món ăn',
-  category: 'breakfast', // 'breakfast' | 'lunch' | 'dinner' | 'drink' | 'snack' | 'party'
+  category: 'breakfast', // 'breakfast' | 'lunch' | 'dinner' | 'hotpot' | 'drink' | 'snack' | 'party'
   price: 25000,
   vegetarian: false, // true nếu là món chay
   emoji: '🍲',

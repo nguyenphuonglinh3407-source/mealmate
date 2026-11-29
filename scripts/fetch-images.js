@@ -3,8 +3,8 @@
  * từ Wikimedia Commons qua MediaWiki API cho MealMate.
  *
  * Cách dùng:
- *   node scripts/fetch-images.js            # Chạy mặc định 1 lô 20 món chưa có ảnh
- *   node scripts/fetch-images.js --limit=10 # Tùy chỉnh số lượng món mỗi lô
+ *   node scripts/fetch-images.js --groups --limit=15  # Tìm ảnh dùng chung theo nhóm searchKeyword
+ *   node scripts/fetch-images.js --limit=20           # Tìm ảnh riêng cho từng món chưa có ảnh
  *
  * Lưu ý:
  * - Tối đa ~1 yêu cầu / giây (tôn trọng rate limit MediaWiki API).
@@ -20,9 +20,12 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
 const RAW_DIR = path.join(ROOT_DIR, 'images', 'raw');
 const OUT_DIR = path.join(ROOT_DIR, 'images', 'dishes');
+const GROUPS_DIR = path.join(ROOT_DIR, 'images', 'groups');
 const DISHES_PATH = path.join(ROOT_DIR, 'data', 'dishes.js');
+const IMAGE_GROUPS_PATH = path.join(__dirname, 'image-groups.json');
 const CREDITS_MD_PATH = path.join(ROOT_DIR, 'CREDITS.md');
 const MISSING_CSV_PATH = path.join(__dirname, 'missing-images.csv');
+const MISSING_GROUPS_CSV_PATH = path.join(__dirname, 'missing-groups.csv');
 const CREDITS_INPUT_CSV_PATH = path.join(__dirname, 'credits-input.csv');
 
 const USER_AGENT = 'MealMateFoodApp/1.0 (https://github.com/nguyenphuonglinh3407-source/gap-gi-an-nay; educational-noncommercial) Node.js';
@@ -31,11 +34,10 @@ const REQUEST_DELAY_MS = 1100; // ~1 yêu cầu mỗi giây
 const MAX_SIZE_BYTES = 100 * 1024; // 100KB
 const MAX_DIMENSION = 800;
 
-// Danh sách tên gốc phổ biến giúp rút gọn chính xác tên món ăn Việt Nam
 const KNOWN_ROOT_DISHES = [
   'phở bò', 'phở gà', 'phở cuốn', 'phở chay',
-  'bún chả', 'bún bò huế', 'bún đậu mắm tôm', 'bún riêu', 'bún thịt nướng',
-  'bún mắm', 'bún thang', 'bún cá', 'bún mọc', 'bún bò nam bộ',
+  'bún chả', 'bún bò huế', 'bún đậu', 'bún riêu', 'bún thịt nướng',
+  'bún mắm', 'bún thang', 'bún cá', 'bún mọc', 'bún bò',
   'bánh mì', 'bánh xèo', 'bánh cuốn', 'bánh canh', 'bánh bao', 'bánh giò',
   'bánh bèo', 'bánh đa cua', 'bánh đúc', 'bánh tráng trộn', 'bánh tráng nướng',
   'cơm tấm', 'cơm gà', 'cơm chiên', 'cơm niêu', 'cơm rang', 'cơm trộn',
@@ -43,9 +45,9 @@ const KNOWN_ROOT_DISHES = [
   'xôi xéo', 'xôi gấc', 'xôi gà', 'xôi khúc', 'cháo lòng', 'cháo sườn', 'cháo ếch',
   'gỏi cuốn', 'nem chua rán', 'nem rán', 'chả giò', 'chả cá',
   'lẩu thái', 'lẩu bò', 'lẩu gà', 'lẩu mắm', 'lẩu dê', 'lẩu ếch', 'lẩu nấm', 'lẩu kim chi',
-  'cà phê sữa đá', 'cà phê muối', 'bạc xỉu', 'trà sữa', 'trà đào', 'nước mía',
+  'cà phê', 'bạc xỉu', 'trà sữa', 'trà đào', 'nước mía',
   'sinh tố bơ', 'chè bưởi', 'kombucha', 'matcha',
-  'mì ý', 'bít tết', 'sushi', 'ramen', 'bibimbap', 'khoai tây chiên', 'khoai lang kén'
+  'mì ý', 'bít tết', 'sushi', 'ramen', 'khoai tây chiên', 'khoai lang kén'
 ];
 
 const STOP_WORDS = new Set([
@@ -108,10 +110,6 @@ function stripHtml(html) {
     .trim();
 }
 
-/**
- * Rút gọn tên món ăn chi tiết về tên gốc để tìm kiếm hiệu quả trên Wikimedia Commons
- * Ví dụ: "Phở bò tái lăn Hà Nội" -> "phở bò"
- */
 function extractRootDishName(name) {
   const lower = name.toLowerCase().trim();
   for (const root of KNOWN_ROOT_DISHES) {
@@ -119,14 +117,10 @@ function extractRootDishName(name) {
       return root;
     }
   }
-  // Nếu chưa có trong danh sách biết trước: lấy 2-3 từ đầu tiên không nằm trong STOP_WORDS
   const words = lower.split(/\s+/).filter(w => !STOP_WORDS.has(w));
   return words.slice(0, Math.min(3, words.length)).join(' ') || lower;
 }
 
-/**
- * Kiểm tra giấy phép có thuộc nhóm tự do hợp lệ (CC0, CC BY, CC BY-SA, Public Domain) không
- */
 function isFreeLicense(licenseName) {
   if (!licenseName) return false;
   const norm = licenseName.trim().toUpperCase();
@@ -142,19 +136,14 @@ function isFreeLicense(licenseName) {
   );
 }
 
-/**
- * Kiểm tra ứng viên ảnh từ MediaWiki API có phải ảnh chụp món ăn thật, hợp lệ không
- */
 function evaluateCandidate(page) {
   const title = (page.title || '').toLowerCase();
   const info = page.imageinfo && page.imageinfo[0];
   if (!info || !info.url) return null;
 
-  // Chỉ nhận JPEG, PNG, WebP
   const allowedMimes = new Set(['image/jpeg', 'image/png', 'image/webp']);
   if (!allowedMimes.has(info.mime)) return null;
 
-  // Kích thước tối thiểu để ảnh không quá mờ/nhỏ và tỉ lệ hợp lý
   if (!info.width || !info.height || info.width < 400 || info.height < 300) return null;
   const aspect = Math.max(info.width / info.height, info.height / info.width);
   if (aspect > 2.5) return null;
@@ -164,7 +153,6 @@ function evaluateCandidate(page) {
   if (!isFreeLicense(licenseShort)) return null;
 
   const artist = stripHtml(meta.Artist?.value || meta.Credit?.value || '');
-  // Nếu không phải Public Domain/CC0 thì bắt buộc phải có tác giả rõ ràng
   const isPdOrCc0 = /CC0|PUBLIC DOMAIN|PD/i.test(licenseShort);
   if (!isPdOrCc0 && !artist) return null;
 
@@ -190,14 +178,11 @@ function evaluateCandidate(page) {
   };
 }
 
-/**
- * Tìm kiếm ảnh phù hợp trên Wikimedia Commons theo truy vấn
- */
 async function searchWikimediaCommons(query) {
   const params = new URLSearchParams({
     action: 'query',
     generator: 'search',
-    gsrnamespace: '6', // File namespace
+    gsrnamespace: '6',
     gsrsearch: `${query} filetype:bitmap`,
     gsrlimit: '10',
     prop: 'imageinfo',
@@ -213,23 +198,16 @@ async function searchWikimediaCommons(query) {
   }
   const data = await res.json();
   const pages = data?.query?.pages ? Object.values(data.query.pages) : [];
-
-  // Sắp xếp theo index tìm kiếm gốc của MediaWiki
   pages.sort((a, b) => (a.index || 999) - (b.index || 999));
 
   for (const page of pages) {
     const candidate = evaluateCandidate(page);
-    if (candidate) {
-      return candidate;
-    }
+    if (candidate) return candidate;
   }
   return null;
 }
 
-/**
- * Tải ảnh về images/raw/ và chuyển sang WebP <= 100KB, cạnh dài <= 800px vào images/dishes/
- */
-async function downloadAndConvertImage(candidate, slug) {
+async function downloadAndConvertImage(candidate, slug, targetDir, relativePrefix) {
   const res = await rateLimitedFetch(candidate.url);
   if (!res.ok) {
     throw new Error(`Tải ảnh thất bại HTTP ${res.status}`);
@@ -242,7 +220,7 @@ async function downloadAndConvertImage(candidate, slug) {
   await fs.writeFile(rawPath, rawBuffer);
 
   const webpFileName = `${slug}.webp`;
-  const outPath = path.join(OUT_DIR, webpFileName);
+  const outPath = path.join(targetDir, webpFileName);
 
   let quality = 82;
   let webpBuffer = null;
@@ -266,7 +244,7 @@ async function downloadAndConvertImage(candidate, slug) {
 
   await fs.writeFile(outPath, webpBuffer);
   return {
-    relativeImagePath: `images/dishes/${webpFileName}`,
+    relativeImagePath: `${relativePrefix}/${webpFileName}`,
     sizeKB: (webpBuffer.length / 1024).toFixed(1),
     quality
   };
@@ -299,25 +277,52 @@ function updateDishInSource(sourceText, dishId, fields) {
   return sourceText.replace(match[0], updatedBlock);
 }
 
-async function writeCreditsMarkdown(dishes) {
+async function loadImageGroupsJson() {
+  try {
+    const raw = await fs.readFile(IMAGE_GROUPS_PATH, 'utf-8');
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+}
+
+async function writeCreditsMarkdown(dishes, imageGroups = {}) {
   const withImg = dishes.filter(d => d.image);
-  const rows = withImg.length > 0
+  const dishRows = withImg.length > 0
     ? withImg.map(d => {
         const credit = d.imageCredit || '*(Thiếu chủ ảnh)*';
         const license = d.imageLicense || '*(Thiếu giấy phép)*';
         const source = d.imageSource ? `[Xem nguồn](${d.imageSource})` : '—';
         return `| ${d.id} | ${d.name} | \`${d.image}\` | ${credit} | ${license} | ${source} |`;
       })
-    : ['| *(Chưa có món nào có ảnh)* | | | | | |'];
+    : ['| *(Chưa có món nào có ảnh riêng)* | | | | | |'];
+
+  const groupEntries = Object.entries(imageGroups);
+  const groupRows = groupEntries.length > 0
+    ? groupEntries.map(([kw, info]) => {
+        const credit = info.imageCredit || '*(Thiếu chủ ảnh)*';
+        const license = info.imageLicense || '*(Thiếu giấy phép)*';
+        const source = info.imageSource ? `[Xem nguồn](${info.imageSource})` : '—';
+        return `| ${kw} | \`${info.image}\` | ${credit} | ${license} | ${source} |`;
+      })
+    : ['| *(Chưa có nhóm nào có ảnh dùng chung)* | | | | |'];
 
   const md = [
     '# Nguồn ảnh món ăn (Image Credits) — MealMate',
     '',
-    'Tài liệu này được cập nhật tự động từ dữ liệu trong `data/dishes.js`.',
+    'Tài liệu này được cập nhật tự động từ dữ liệu trong `data/dishes.js` và `scripts/image-groups.json`.',
+    '',
+    '## 1. Ảnh riêng từng món',
     '',
     '| ID | Tên món | Ảnh | Chủ ảnh / Tác giả | Giấy phép | Nguồn |',
     '|---|---|---|---|---|---|',
-    ...rows,
+    ...dishRows,
+    '',
+    '## 2. Ảnh dùng chung theo nhóm (`searchKeyword`)',
+    '',
+    '| Từ khóa nhóm (`searchKeyword`) | Ảnh | Chủ ảnh / Tác giả | Giấy phép | Nguồn |',
+    '|---|---|---|---|---|',
+    ...groupRows,
     ''
   ].join('\n');
 
@@ -332,18 +337,28 @@ function csvEscape(val) {
   return s;
 }
 
-async function updateMissingAndCreditsCsv(allDishes) {
-  const missingDishes = allDishes.filter(d => !d.image);
-
-  // 1. Ghi scripts/missing-images.csv
-  const missingLines = ['slug,ten_mon,ten_file_goi_y'];
-  for (const d of missingDishes) {
-    const slug = toSlug(d.name);
-    missingLines.push(`${csvEscape(slug)},${csvEscape(d.name)},${csvEscape(`${slug}.jpg`)}`);
+async function updateMissingGroupsAndCreditsCsv(allDishes, imageGroups) {
+  const missingByGroup = new Map();
+  for (const d of allDishes) {
+    if (!d.image) {
+      const kw = (d.searchKeyword || extractRootDishName(d.name)).trim();
+      if (!imageGroups[kw]) {
+        missingByGroup.set(kw, (missingByGroup.get(kw) || 0) + 1);
+      }
+    }
   }
-  await fs.writeFile(MISSING_CSV_PATH, missingLines.join('\n') + '\n', 'utf-8');
 
-  // 2. Cập nhật scripts/credits-input.csv: giữ lại dòng người dùng đã điền sẵn nguồn, bổ sung dòng cho món thiếu
+  const sortedMissing = [...missingByGroup.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+
+  // 1. Ghi scripts/missing-groups.csv
+  const missingGroupLines = ['searchKeyword,so_mon,ten_file_goi_y'];
+  for (const [kw, count] of sortedMissing) {
+    const slug = toSlug(kw);
+    missingGroupLines.push(`${csvEscape(kw)},${count},${csvEscape(`${slug}.jpg`)}`);
+  }
+  await fs.writeFile(MISSING_GROUPS_CSV_PATH, missingGroupLines.join('\n') + '\n', 'utf-8');
+
+  // 2. Cập nhật scripts/credits-input.csv: giữ dòng đã điền, bổ sung dòng cho nhóm thiếu
   const existingMap = new Map();
   try {
     const oldCsv = await fs.readFile(CREDITS_INPUT_CSV_PATH, 'utf-8');
@@ -354,30 +369,111 @@ async function updateMissingAndCreditsCsv(allDishes) {
       if (slug) existingMap.set(slug, lines[i]);
     }
   } catch {
-    // Chưa có file thì tạo mới
+    // Tạo mới nếu chưa có
   }
 
   const creditLines = ['slug,chu_anh,link_nguon,giay_phep'];
   for (const [, line] of existingMap) {
     creditLines.push(line);
   }
-  for (const d of missingDishes) {
-    const slug = toSlug(d.name);
-    if (!existingMap.has(slug) && !existingMap.has(d.id)) {
+  for (const [kw] of sortedMissing) {
+    const slug = toSlug(kw);
+    if (!existingMap.has(slug)) {
       creditLines.push(`${csvEscape(slug)},,,`);
     }
   }
   await fs.writeFile(CREDITS_INPUT_CSV_PATH, creditLines.join('\n') + '\n', 'utf-8');
 }
 
-async function main() {
-  const limitArg = process.argv.find(a => a.startsWith('--limit='));
-  const batchLimit = limitArg ? Math.max(1, parseInt(limitArg.split('=')[1], 10) || 20) : 20;
+async function runGroupFetchMode(batchLimit) {
+  const imageGroups = await loadImageGroupsJson();
 
-  await fs.mkdir(RAW_DIR, { recursive: true });
-  await fs.mkdir(OUT_DIR, { recursive: true });
+  // Gom các món chưa có ảnh theo searchKeyword
+  const groupCounts = new Map();
+  for (const dish of DISHES) {
+    if (!dish.image) {
+      const kw = (dish.searchKeyword || extractRootDishName(dish.name)).trim();
+      groupCounts.set(kw, (groupCounts.get(kw) || 0) + 1);
+    }
+  }
 
-  // Lọc các món chưa có ảnh (hoặc file ảnh chưa tồn tại)
+  // Lọc các nhóm chưa có ảnh trong image-groups.json (hoặc thiếu file)
+  const pendingGroups = [];
+  for (const [kw, count] of groupCounts.entries()) {
+    const entry = imageGroups[kw];
+    if (!entry || !entry.image) {
+      pendingGroups.push([kw, count]);
+    } else {
+      try {
+        await fs.access(path.join(ROOT_DIR, entry.image));
+      } catch {
+        pendingGroups.push([kw, count]);
+      }
+    }
+  }
+
+  // Ưu tiên nhóm có nhiều món nhất trước
+  pendingGroups.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+
+  const batch = pendingGroups.slice(0, batchLimit);
+  console.log(`🔍 Có ${pendingGroups.length} nhóm chưa có ảnh dùng chung. Đang tìm lô ${batch.length} nhóm theo searchKeyword...\n`);
+
+  const foundGroups = [];
+  const notFoundGroups = [];
+
+  for (let i = 0; i < batch.length; i++) {
+    const [kw, dishCount] = batch[i];
+    const slug = toSlug(kw);
+    const noAccentKw = slug.replace(/-/g, ' ');
+
+    console.log(`[${i + 1}/${batch.length}] Nhóm "${kw}" (${dishCount} món) -> tìm Wikimedia Commons...`);
+
+    let candidate = null;
+    try {
+      candidate = await searchWikimediaCommons(kw);
+      if (!candidate && noAccentKw !== kw) {
+        candidate = await searchWikimediaCommons(noAccentKw);
+      }
+    } catch (err) {
+      console.warn(`   ⚠️ Lỗi API: ${err.message}`);
+    }
+
+    if (!candidate) {
+      console.log(`   ❌ Chưa tìm thấy ảnh giấy phép tự do cho nhóm "${kw}"`);
+      notFoundGroups.push(kw);
+      continue;
+    }
+
+    try {
+      const { relativeImagePath, sizeKB, quality } = await downloadAndConvertImage(candidate, slug, GROUPS_DIR, 'images/groups');
+      imageGroups[kw] = {
+        image: relativeImagePath,
+        imageAlt: `Ảnh minh họa ${kw}`,
+        imageCredit: candidate.credit,
+        imageSource: candidate.descriptionUrl,
+        imageLicense: candidate.license
+      };
+      foundGroups.push({ kw, dishCount, image: relativeImagePath, sizeKB });
+      console.log(`   ✅ Đã tải: ${relativeImagePath} (${sizeKB} KB, q=${quality}) | ${candidate.license} | ${candidate.credit}`);
+    } catch (err) {
+      console.warn(`   ⚠️ Lỗi tải/nén ảnh: ${err.message}`);
+      notFoundGroups.push(kw);
+    }
+  }
+
+  await fs.writeFile(IMAGE_GROUPS_PATH, JSON.stringify(imageGroups, null, 2) + '\n', 'utf-8');
+  await writeCreditsMarkdown(DISHES, imageGroups);
+  await updateMissingGroupsAndCreditsCsv(DISHES, imageGroups);
+
+  console.log('\n=== TỔNG KẾT LÔ TÌM ẢNH NHÓM ===');
+  console.log(`✅ Tìm được: ${foundGroups.length}/${batch.length} nhóm (${foundGroups.map(g => g.kw).join(', ') || 'không có'})`);
+  console.log(`❌ Chưa tìm được: ${notFoundGroups.length}/${batch.length} nhóm (${notFoundGroups.join(', ') || 'không có'})`);
+  console.log(`📊 Tổng nhóm đã có ảnh dùng chung: ${Object.keys(imageGroups).length}/${groupCounts.size}`);
+  console.log('📄 Đã cập nhật scripts/image-groups.json, CREDITS.md, scripts/missing-groups.csv và scripts/credits-input.csv.');
+}
+
+async function runDishFetchMode(batchLimit) {
+  const imageGroups = await loadImageGroupsJson();
   const pendingDishes = [];
   for (const dish of DISHES) {
     if (!dish.image) {
@@ -392,7 +488,7 @@ async function main() {
   }
 
   const batch = pendingDishes.slice(0, batchLimit);
-  console.log(`🔍 Tìm thấy ${pendingDishes.length} món chưa có ảnh. Sẽ xử lý lô ${batch.length} món từ Wikimedia Commons...\n`);
+  console.log(`🔍 Tìm thấy ${pendingDishes.length} món chưa có ảnh riêng. Sẽ xử lý lô ${batch.length} món...\n`);
 
   let dishesSource = await fs.readFile(DISHES_PATH, 'utf-8');
   const updatedDishesMap = new Map(DISHES.map(d => [d.id, { ...d }]));
@@ -402,7 +498,7 @@ async function main() {
 
   for (let i = 0; i < batch.length; i++) {
     const dish = batch[i];
-    const rootName = extractRootDishName(dish.name);
+    const rootName = dish.searchKeyword || extractRootDishName(dish.name);
     const noAccentRoot = toSlug(rootName).replace(/-/g, ' ');
     const dishSlug = toSlug(dish.name);
 
@@ -419,13 +515,13 @@ async function main() {
     }
 
     if (!candidate) {
-      console.log(`   ❌ Không tìm thấy ảnh giấy phép tự do phù hợp -> giữ emoji ${dish.emoji}`);
+      console.log(`   ❌ Không tìm thấy ảnh phù hợp -> giữ emoji ${dish.emoji}`);
       failedCount++;
       continue;
     }
 
     try {
-      const { relativeImagePath, sizeKB, quality } = await downloadAndConvertImage(candidate, dishSlug);
+      const { relativeImagePath, sizeKB, quality } = await downloadAndConvertImage(candidate, dishSlug, OUT_DIR, 'images/dishes');
       const fields = {
         image: relativeImagePath,
         imageAlt: `Ảnh món ${dish.name}`,
@@ -438,26 +534,43 @@ async function main() {
       updatedDishesMap.set(dish.id, { ...dish, ...fields });
       successCount++;
 
-      console.log(`   ✅ Đã tải & nén: ${relativeImagePath} (${sizeKB} KB, q=${quality}) | ${candidate.license} | ${candidate.credit}`);
+      console.log(`   ✅ Đã tải & nén: ${relativeImagePath} (${sizeKB} KB, q=${quality}) | ${candidate.license}`);
     } catch (err) {
-      console.warn(`   ⚠️ Lỗi tải/nén ảnh: ${err.message} -> giữ emoji ${dish.emoji}`);
+      console.warn(`   ⚠️ Lỗi tải/nén ảnh: ${err.message}`);
       failedCount++;
     }
   }
 
   const finalDishes = Array.from(updatedDishesMap.values());
   await fs.writeFile(DISHES_PATH, dishesSource, 'utf-8');
-  await writeCreditsMarkdown(finalDishes);
-  await updateMissingAndCreditsCsv(finalDishes);
+  await writeCreditsMarkdown(finalDishes, imageGroups);
+  await updateMissingGroupsAndCreditsCsv(finalDishes, imageGroups);
 
-  const totalWithImage = finalDishes.filter(d => d.image).length;
-  const totalMissing = finalDishes.length - totalWithImage;
+  // Ghi thêm missing-images.csv
+  const missingLines = ['slug,ten_mon,ten_file_goi_y'];
+  for (const d of finalDishes.filter(x => !x.image)) {
+    const s = toSlug(d.name);
+    missingLines.push(`${csvEscape(s)},${csvEscape(d.name)},${csvEscape(`${s}.jpg`)}`);
+  }
+  await fs.writeFile(MISSING_CSV_PATH, missingLines.join('\n') + '\n', 'utf-8');
 
-  console.log('\n=== TỔNG KẾT LÔ TẢI ẢNH ===');
-  console.log(`✅ Tải thành công trong lô này: ${successCount}/${batch.length}`);
-  console.log(`❌ Không tìm thấy / bỏ qua:      ${failedCount}/${batch.length}`);
-  console.log(`📊 Toàn kho món hiện tại:        ${totalWithImage} món có ảnh | ${totalMissing} món chưa có ảnh`);
-  console.log(`📄 Đã cập nhật data/dishes.js, CREDITS.md, scripts/missing-images.csv và scripts/credits-input.csv`);
+  console.log(`\n🎉 Hoàn tất lô món! Thành công: ${successCount}/${batch.length}, Bỏ qua: ${failedCount}/${batch.length}.`);
+}
+
+async function main() {
+  const limitArg = process.argv.find(a => a.startsWith('--limit='));
+  const batchLimit = limitArg ? Math.max(1, parseInt(limitArg.split('=')[1], 10) || 20) : 20;
+  const isGroupMode = process.argv.includes('--groups');
+
+  await fs.mkdir(RAW_DIR, { recursive: true });
+  await fs.mkdir(OUT_DIR, { recursive: true });
+  await fs.mkdir(GROUPS_DIR, { recursive: true });
+
+  if (isGroupMode) {
+    await runGroupFetchMode(batchLimit);
+  } else {
+    await runDishFetchMode(batchLimit);
+  }
 }
 
 main().catch(err => {

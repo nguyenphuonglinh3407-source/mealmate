@@ -13,7 +13,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
 const RAW_DIR = path.join(ROOT_DIR, 'images', 'raw');
 const OUT_DIR = path.join(ROOT_DIR, 'images', 'dishes');
+const GROUPS_DIR = path.join(ROOT_DIR, 'images', 'groups');
 const DISHES_PATH = path.join(ROOT_DIR, 'data', 'dishes.js');
+const IMAGE_GROUPS_PATH = path.join(__dirname, 'image-groups.json');
 const CSV_PATH = path.join(__dirname, 'credits-input.csv');
 const CREDITS_MD_PATH = path.join(ROOT_DIR, 'CREDITS.md');
 
@@ -163,28 +165,55 @@ function updateDishInSource(sourceText, dishId, fields) {
   return sourceText.replace(match[0], updatedBlock);
 }
 
+async function loadImageGroupsJson() {
+  try {
+    const raw = await fs.readFile(IMAGE_GROUPS_PATH, 'utf-8');
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+}
+
 /**
- * Cập nhật file CREDITS.md từ danh sách món có ảnh
+ * Cập nhật file CREDITS.md từ danh sách món có ảnh và ảnh dùng chung theo nhóm
  */
-async function writeCreditsMarkdown(dishes) {
+async function writeCreditsMarkdown(dishes, imageGroups = {}) {
   const withImg = dishes.filter(d => d.image);
-  const rows = withImg.length > 0
+  const dishRows = withImg.length > 0
     ? withImg.map(d => {
         const credit = d.imageCredit || '*(Thiếu chủ ảnh)*';
         const license = d.imageLicense || '*(Thiếu giấy phép)*';
         const source = d.imageSource ? `[Xem nguồn](${d.imageSource})` : '—';
         return `| ${d.id} | ${d.name} | \`${d.image}\` | ${credit} | ${license} | ${source} |`;
       })
-    : ['| *(Chưa có món nào có ảnh)* | | | | | |'];
+    : ['| *(Chưa có món nào có ảnh riêng)* | | | | | |'];
+
+  const groupEntries = Object.entries(imageGroups);
+  const groupRows = groupEntries.length > 0
+    ? groupEntries.map(([kw, info]) => {
+        const credit = info.imageCredit || '*(Thiếu chủ ảnh)*';
+        const license = info.imageLicense || '*(Thiếu giấy phép)*';
+        const source = info.imageSource ? `[Xem nguồn](${info.imageSource})` : '—';
+        return `| ${kw} | \`${info.image}\` | ${credit} | ${license} | ${source} |`;
+      })
+    : ['| *(Chưa có nhóm nào có ảnh dùng chung)* | | | | |'];
 
   const md = [
     '# Nguồn ảnh món ăn (Image Credits) — MealMate',
     '',
-    'Tài liệu này được cập nhật tự động bởi `scripts/import-images.js` từ dữ liệu trong `data/dishes.js`.',
+    'Tài liệu này được cập nhật tự động từ dữ liệu trong `data/dishes.js` và `scripts/image-groups.json`.',
+    '',
+    '## 1. Ảnh riêng từng món',
     '',
     '| ID | Tên món | Ảnh | Chủ ảnh / Tác giả | Giấy phép | Nguồn |',
     '|---|---|---|---|---|---|',
-    ...rows,
+    ...dishRows,
+    '',
+    '## 2. Ảnh dùng chung theo nhóm (`searchKeyword`)',
+    '',
+    '| Từ khóa nhóm (`searchKeyword`) | Ảnh | Chủ ảnh / Tác giả | Giấy phép | Nguồn |',
+    '|---|---|---|---|---|',
+    ...groupRows,
     ''
   ].join('\n');
 
@@ -194,14 +223,24 @@ async function writeCreditsMarkdown(dishes) {
 async function main() {
   await fs.mkdir(RAW_DIR, { recursive: true });
   await fs.mkdir(OUT_DIR, { recursive: true });
+  await fs.mkdir(GROUPS_DIR, { recursive: true });
 
   const creditsMap = await loadCreditsCsv();
+  const imageGroups = await loadImageGroupsJson();
   const rawFiles = await fs.readdir(RAW_DIR);
   const imageFiles = rawFiles.filter(f => SUPPORTED_EXTS.has(path.extname(f).toLowerCase()));
 
   if (imageFiles.length === 0) {
     console.log('ℹ️ Không có ảnh nào trong thư mục images/raw/.');
     return;
+  }
+
+  // Tạo bảng ánh xạ slug -> searchKeyword để hỗ trợ nhập ảnh theo nhóm
+  const slugToKeyword = new Map();
+  for (const d of DISHES) {
+    if (d.searchKeyword) {
+      slugToKeyword.set(toSlug(d.searchKeyword), d.searchKeyword);
+    }
   }
 
   let dishesSource = await fs.readFile(DISHES_PATH, 'utf-8');
@@ -211,14 +250,43 @@ async function main() {
   for (const file of imageFiles) {
     const parsed = path.parse(file);
     const baseSlug = toSlug(parsed.name);
-    const dish = findMatchingDish(baseSlug);
+    const inputPath = path.join(RAW_DIR, file);
 
-    if (!dish) {
-      console.warn(`⚠️ Bỏ qua "${file}": không tìm thấy món ăn nào khớp id hoặc slug "${baseSlug}".`);
+    // Ưu tiên 1: Khớp chính xác id món hoặc tên món, hoặc nhóm searchKeyword nếu có cờ --groups
+    const matchedGroupKw = slugToKeyword.get(baseSlug);
+    const dish = process.argv.includes('--groups') ? null : findMatchingDish(baseSlug);
+
+    if (matchedGroupKw && (process.argv.includes('--groups') || !dish)) {
+      const webpFileName = `${baseSlug}.webp`;
+      const outputPath = path.join(GROUPS_DIR, webpFileName);
+      const relativeImagePath = `images/groups/${webpFileName}`;
+
+      const { sizeKB, quality } = await convertToWebpUnder100KB(inputPath, outputPath);
+      const creditInfo = creditsMap.get(baseSlug) || {};
+      const imageCredit = creditInfo.imageCredit || (imageGroups[matchedGroupKw]?.imageCredit) || '';
+      const imageSource = creditInfo.imageSource || (imageGroups[matchedGroupKw]?.imageSource) || '';
+      const imageLicense = creditInfo.imageLicense || (imageGroups[matchedGroupKw]?.imageLicense) || '';
+
+      if (!imageCredit || !imageLicense) {
+        console.warn(`⚠️ Cảnh báo thiếu nguồn cho nhóm "${matchedGroupKw}" (${webpFileName}). Hãy điền vào scripts/credits-input.csv!`);
+      }
+
+      imageGroups[matchedGroupKw] = {
+        image: relativeImagePath,
+        imageAlt: `Ảnh minh họa ${matchedGroupKw}`,
+        imageCredit,
+        imageSource,
+        imageLicense
+      };
+      importedCount++;
+      console.log(`✅ Đã nhập ảnh nhóm "${matchedGroupKw}": ${file} -> ${relativeImagePath} (${sizeKB} KB, q=${quality})`);
       continue;
     }
 
-    const inputPath = path.join(RAW_DIR, file);
+    if (!dish) {
+      console.warn(`⚠️ Bỏ qua "${file}": không tìm thấy món ăn hoặc nhóm searchKeyword khớp "${baseSlug}".`);
+      continue;
+    }
     const webpFileName = `${baseSlug}.webp`;
     const outputPath = path.join(OUT_DIR, webpFileName);
     const relativeImagePath = `images/dishes/${webpFileName}`;
@@ -258,9 +326,10 @@ async function main() {
   }
 
   await fs.writeFile(DISHES_PATH, dishesSource, 'utf-8');
-  await writeCreditsMarkdown(Array.from(updatedDishesMap.values()));
+  await fs.writeFile(IMAGE_GROUPS_PATH, JSON.stringify(imageGroups, null, 2) + '\n', 'utf-8');
+  await writeCreditsMarkdown(Array.from(updatedDishesMap.values()), imageGroups);
 
-  console.log(`\n🎉 Hoàn tất! Đã nhập ${importedCount} ảnh và cập nhật data/dishes.js + CREDITS.md.`);
+  console.log(`\n🎉 Hoàn tất! Đã nhập ${importedCount} ảnh và cập nhật data/dishes.js, scripts/image-groups.json + CREDITS.md.`);
 }
 
 main().catch(err => {

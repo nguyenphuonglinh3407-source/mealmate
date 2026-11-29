@@ -11,6 +11,7 @@ import { initFridge } from './fridge.js';
 // ============================================================================
 // 1. TRẠNG THÁI ỨNG DỤNG (APP STATE)
 // ============================================================================
+const SHOW_DISH_IMAGES = true;
 const USER_AREA_STORAGE_KEY = 'mealmate_user_area';
 const USER_DIET_STORAGE_KEY = 'mealmate_diet_filter';
 
@@ -21,7 +22,8 @@ const state = {
   isClawing: false,           // Đang trong tiến trình gắp (khóa nút)
   isLocating: false,          // Đang trong tiến trình định vị GPS
   activeTab: 'machine',       // 'machine' | 'catalog'
-  currentPrize: null          // Món vừa gắp trúng
+  currentPrize: null,         // Món vừa gắp trúng
+  imageGroups: {}             // Ánh xạ searchKeyword -> ảnh dùng chung từ scripts/image-groups.json
 };
 
 // ============================================================================
@@ -79,6 +81,8 @@ const dom = {
   modalRarityStars: document.getElementById('modal-rarity-stars'),
   modalDishEmoji: document.getElementById('modal-dish-emoji'),
   modalDishImg: document.getElementById('modal-dish-img'),
+  modalAvatarCircle: document.getElementById('modal-avatar-circle'),
+  modalIllustrationTag: document.getElementById('modal-illustration-tag'),
   modalDishName: document.getElementById('modal-dish-name'),
   modalDishPrice: document.getElementById('modal-dish-price'),
   modalDishGroup: document.getElementById('modal-dish-group'),
@@ -95,6 +99,7 @@ const dom = {
   btnRegrap: document.getElementById('btn-regrap'),
 
   // Mục Nguồn ảnh
+  imageCreditsSection: document.getElementById('image-credits-section'),
   imageCreditsList: document.getElementById('image-credits-list')
 };
 
@@ -135,6 +140,56 @@ function getCategoryLabel(category) {
     case 'party': return 'Món nhậu';
     default: return 'Khác';
   }
+}
+
+/**
+ * Lấy màu nền pastel theo nhóm món (dùng cho thẻ minh họa dự phòng)
+ */
+function getCategoryPastelColor(category) {
+  switch (category) {
+    case 'breakfast': return '#FFE6A7'; // Vàng bơ
+    case 'lunch': return '#B8EBD6';     // Xanh bạc hà
+    case 'dinner': return '#D4C6F5';    // Tím lavender
+    case 'hotpot': return '#FFC4A8';    // Cam đào lẩu
+    case 'drink': return '#FFB6C8';     // Hồng kẹo
+    case 'snack': return '#FFD199';     // Cam mơ
+    case 'party': return '#C6E2FF';     // Xanh trời
+    default: return '#FFF6EC';
+  }
+}
+
+/**
+ * Phân giải ảnh hiển thị theo thứ tự ưu tiên:
+ * 1. Ảnh riêng của món (dish.image)
+ * 2. Ảnh dùng chung theo nhóm searchKeyword (state.imageGroups)
+ * 3. null -> Hiển thị thẻ vuông pastel dự phòng với emoji
+ */
+function resolveDishMedia(dish) {
+  if (!dish) return { src: null, alt: '', isGroupIllustration: false, isAI: false };
+  if (dish.image) {
+    return {
+      src: dish.image,
+      alt: dish.imageAlt || dish.name,
+      isGroupIllustration: false,
+      isAI: Boolean(dish.imageCredit && dish.imageCredit.includes('AI'))
+    };
+  }
+  const kw = dish.searchKeyword && dish.searchKeyword.trim();
+  const groupInfo = kw && state.imageGroups ? state.imageGroups[kw] : null;
+  if (groupInfo && groupInfo.image) {
+    return {
+      src: groupInfo.image,
+      alt: groupInfo.imageAlt || `Ảnh minh họa ${dish.name}`,
+      isGroupIllustration: true,
+      isAI: Boolean(groupInfo.isAI || (groupInfo.imageCredit && groupInfo.imageCredit.includes('AI')))
+    };
+  }
+  return {
+    src: null,
+    alt: dish.name,
+    isGroupIllustration: false,
+    isAI: false
+  };
 }
 
 /**
@@ -232,14 +287,38 @@ function init() {
   renderCatalog();
   updateCatalogButtonCounts();
 
-  // Hiển thị mục Nguồn ảnh ở cuối trang
+  // Hiển thị mục Nguồn ảnh ở cuối trang (tự ẩn khi SHOW_DISH_IMAGES = false)
   renderImageCredits();
+
+  // Tải bảng ánh xạ ảnh dùng chung theo nhóm chỉ khi bật hiển thị ảnh
+  if (SHOW_DISH_IMAGES) {
+    loadImageGroups();
+  }
 
   // Khởi tạo tính năng Tủ Lạnh Thần Kỳ AI
   initFridge();
 
   // Đăng ký các sự kiện tương tác
   bindEvents();
+}
+
+/**
+ * Tải ánh xạ ảnh dùng chung theo nhóm từ scripts/image-groups.json
+ */
+async function loadImageGroups() {
+  try {
+    const res = await fetch('scripts/image-groups.json');
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && typeof data === 'object') {
+      state.imageGroups = data;
+      renderHistory();
+      renderCatalog();
+      renderImageCredits();
+    }
+  } catch (err) {
+    console.warn('Không tải được scripts/image-groups.json:', err);
+  }
 }
 
 /**
@@ -692,23 +771,57 @@ function showResultModal(dish) {
   dom.modalRarityName.textContent = rarity.name;
   dom.modalRarityStars.textContent = rarity.stars;
 
-  // Chi tiết món ăn (Ảnh nếu có, lỗi hoặc chưa có thì fallback về emoji)
+  // Chi tiết món ăn (Nếu SHOW_DISH_IMAGES = false thì luôn hiện emoji tròn như phiên bản gốc)
   dom.modalDishEmoji.textContent = dish.emoji;
-  if (dish.image && dom.modalDishImg) {
-    dom.modalDishImg.onerror = () => {
-      dom.modalDishImg.style.display = 'none';
-      dom.modalDishEmoji.style.display = 'inline';
-    };
-    dom.modalDishImg.src = dish.image;
-    dom.modalDishImg.alt = dish.imageAlt || dish.name;
-    dom.modalDishImg.style.display = 'block';
-    dom.modalDishEmoji.style.display = 'none';
-  } else {
+  if (!SHOW_DISH_IMAGES) {
+    if (dom.modalAvatarCircle) {
+      dom.modalAvatarCircle.style.backgroundColor = 'var(--butter-yellow)';
+    }
     if (dom.modalDishImg) {
       dom.modalDishImg.style.display = 'none';
       dom.modalDishImg.removeAttribute('src');
     }
     dom.modalDishEmoji.style.display = 'inline';
+    if (dom.modalIllustrationTag) dom.modalIllustrationTag.style.display = 'none';
+  } else {
+    const media = resolveDishMedia(dish);
+    const pastelBg = getCategoryPastelColor(dish.category);
+    if (dom.modalAvatarCircle) {
+      dom.modalAvatarCircle.style.backgroundColor = pastelBg;
+    }
+
+    if (media.src && dom.modalDishImg) {
+      dom.modalDishImg.onerror = () => {
+        dom.modalDishImg.style.display = 'none';
+        dom.modalDishEmoji.style.display = 'inline';
+        if (dom.modalIllustrationTag) dom.modalIllustrationTag.style.display = 'none';
+      };
+      dom.modalDishImg.src = media.src;
+      dom.modalDishImg.alt = media.alt;
+      dom.modalDishImg.style.display = 'block';
+      dom.modalDishEmoji.style.display = 'none';
+      if (dom.modalIllustrationTag) {
+        if (media.isAI) {
+          dom.modalIllustrationTag.textContent = 'Ảnh AI';
+          dom.modalIllustrationTag.style.display = 'inline-block';
+        } else if (media.isGroupIllustration) {
+          dom.modalIllustrationTag.textContent = 'Ảnh minh họa';
+          dom.modalIllustrationTag.style.display = 'inline-block';
+        } else {
+          dom.modalIllustrationTag.style.display = 'none';
+        }
+      }
+    } else {
+      if (dom.modalAvatarCircle) {
+        dom.modalAvatarCircle.style.backgroundColor = 'var(--butter-yellow)';
+      }
+      if (dom.modalDishImg) {
+        dom.modalDishImg.style.display = 'none';
+        dom.modalDishImg.removeAttribute('src');
+      }
+      dom.modalDishEmoji.style.display = 'inline';
+      if (dom.modalIllustrationTag) dom.modalIllustrationTag.style.display = 'none';
+    }
   }
   dom.modalDishName.textContent = dish.name;
   
@@ -854,12 +967,14 @@ function renderHistory() {
     const rarityText = item.rarity ? item.rarity.textColor : '#5B4636';
     const rarityName = item.rarity ? item.rarity.name : 'Bình dân';
 
-    const dishRef = DISHES.find(d => d.id === item.id);
-    const imgSrc = item.image || (dishRef && dishRef.image) || null;
-    const imgAlt = item.imageAlt || (dishRef && dishRef.imageAlt) || item.name;
-    const mediaHtml = imgSrc
-      ? `<img class="history-item-img" src="${escapeHtml(imgSrc)}" alt="${escapeHtml(imgAlt)}" width="48" height="48" loading="lazy" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"><div class="history-item-emoji" style="display: none;">${item.emoji}</div>`
-      : `<div class="history-item-emoji">${item.emoji}</div>`;
+    let mediaHtml = `<div class="history-item-emoji">${item.emoji}</div>`;
+    if (SHOW_DISH_IMAGES) {
+      const dishRef = DISHES.find(d => d.id === item.id);
+      const resolved = dishRef ? resolveDishMedia(dishRef) : { src: item.image || null, alt: item.imageAlt || item.name };
+      mediaHtml = resolved.src
+        ? `<img class="history-item-img" src="${escapeHtml(resolved.src)}" alt="${escapeHtml(resolved.alt)}" width="48" height="48" loading="lazy" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"><div class="history-item-emoji" style="display: none;">${item.emoji}</div>`
+        : `<div class="history-item-emoji">${item.emoji}</div>`;
+    }
 
     card.innerHTML = `
       ${mediaHtml}
@@ -933,12 +1048,21 @@ function renderCatalog() {
     const priceDisplay = isHotpot ? `${formatVND(dish.price)} / người` : formatVND(dish.price);
     const groupBadge = isHotpot ? '<span class="badge-group-dish">👥 Ăn nhóm</span>' : '';
 
-    const cardMediaHtml = dish.image
-      ? `<div class="dish-card-media">
-           <img class="dish-card-img" src="${escapeHtml(dish.image)}" alt="${escapeHtml(dish.imageAlt || dish.name)}" width="72" height="72" loading="lazy" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
-           <div class="dish-card-emoji-box" aria-hidden="true" style="display: none;">${dish.emoji}</div>
-         </div>`
-      : `<div class="dish-card-emoji-box" aria-hidden="true">${dish.emoji}</div>`;
+    let illustrationBadge = '';
+    let cardMediaHtml = `<div class="dish-card-emoji-box" aria-hidden="true">${dish.emoji}</div>`;
+
+    if (SHOW_DISH_IMAGES) {
+      const media = resolveDishMedia(dish);
+      const aiCornerBadge = media.isAI ? '<span class="badge-ai-corner">Ảnh AI</span>' : '';
+      illustrationBadge = (media.isGroupIllustration && !media.isAI) ? '<span class="badge-illustration">Ảnh minh họa</span>' : '';
+      cardMediaHtml = media.src
+        ? `<div class="dish-card-media">
+             <img class="dish-card-img" src="${escapeHtml(media.src)}" alt="${escapeHtml(media.alt)}" width="72" height="72" loading="lazy" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex'; if(this.nextElementSibling.nextElementSibling) this.nextElementSibling.nextElementSibling.style.display='none';">
+             <div class="dish-card-emoji-box" aria-hidden="true" style="display: none;">${dish.emoji}</div>
+             ${aiCornerBadge}
+           </div>`
+        : `<div class="dish-card-emoji-box" aria-hidden="true">${dish.emoji}</div>`;
+    }
 
     card.innerHTML = `
       <div class="dish-card-header">
@@ -947,6 +1071,7 @@ function renderCatalog() {
           <span class="badge-rarity" style="background-color: ${rarity.bgColor}; color: ${rarity.textColor};">
             ${rarity.icon} ${rarity.name}
           </span>
+          ${illustrationBadge}
           ${groupBadge}
           ${dish.vegetarian ? '<span class="badge-veg">🌱 Chay</span>' : ''}
         </div>
@@ -1009,19 +1134,32 @@ function updateCatalogButtonCounts() {
  * Tự động tổng hợp nguồn ảnh từ imageCredit, imageSource, imageLicense của các món có ảnh
  */
 function renderImageCredits() {
+  if (!SHOW_DISH_IMAGES) {
+    if (dom.imageCreditsSection) {
+      dom.imageCreditsSection.style.display = 'none';
+    }
+    return;
+  }
+
+  if (dom.imageCreditsSection) {
+    dom.imageCreditsSection.style.display = '';
+  }
   if (!dom.imageCreditsList) return;
 
   const dishesWithImages = DISHES.filter(d => d.image);
-  if (dishesWithImages.length === 0) {
+  const groupEntries = Object.entries(state.imageGroups || {});
+
+  if (dishesWithImages.length === 0 && groupEntries.length === 0) {
     dom.imageCreditsList.innerHTML = `
       <p class="credits-empty">
-        Hiện các món ăn đang hiển thị bằng emoji đáng yêu. Nguồn ảnh sẽ tự động cập nhật khi bạn thêm ảnh vào kho món.
+        Hiện các món ăn đang hiển thị bằng thẻ emoji pastel. Nguồn ảnh sẽ tự động cập nhật khi có ảnh món ăn hoặc ảnh minh họa nhóm.
       </p>
     `;
     return;
   }
 
   dom.imageCreditsList.innerHTML = '';
+
   dishesWithImages.forEach(dish => {
     const item = document.createElement('div');
     item.className = 'credit-item';
@@ -1034,6 +1172,24 @@ function renderImageCredits() {
 
     item.innerHTML = `
       <span>${dish.emoji} <strong>${escapeHtml(dish.name)}</strong>:</span>
+      <span>${creditText} ${licenseText}</span>
+      ${sourceHtml}
+    `;
+    dom.imageCreditsList.appendChild(item);
+  });
+
+  groupEntries.forEach(([kw, info]) => {
+    const item = document.createElement('div');
+    item.className = 'credit-item';
+
+    const creditText = info.imageCredit ? `Ảnh: ${escapeHtml(info.imageCredit)}` : 'Ảnh: Chưa rõ tác giả';
+    const licenseText = info.imageLicense ? `(${escapeHtml(info.imageLicense)})` : '';
+    const sourceHtml = info.imageSource
+      ? `<a href="${escapeHtml(info.imageSource)}" target="_blank" rel="noopener noreferrer" class="credit-source-link">Nguồn</a>`
+      : '';
+
+    item.innerHTML = `
+      <span>🖼️ <strong>Nhóm "${escapeHtml(kw)}"</strong> (Ảnh minh họa):</span>
       <span>${creditText} ${licenseText}</span>
       ${sourceHtml}
     `;

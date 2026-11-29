@@ -1,0 +1,88 @@
+{
+  "cơm": {
+    "image": "images/groups/com.webp",
+    "imageAlt": "Ảnh món cơm (Ảnh do AI tạo)",
+    "imageCredit": "Ảnh do AI tạo (Gemini)",
+    "imageSource": "",
+    "imageLicense": "AI Generated",
+    "isAI": true
+  },
+  "bánh mì": {
+    "image": "images/groups/banh-mi.webp",
+    "imageAlt": "Ảnh món bánh mì (Ảnh do AI tạo)",
+    "imageCredit": "Ảnh do AI tạo (Gemini)",
+    "imageSource": "",
+    "imageLicense": "AI Generated",
+    "isAI": true
+  },
+  "hủ tiếu": {
+    "image": "images/groups/hu-tieu.webp",
+    "imageAlt": "Ảnh món hủ tiếu (Ảnh do AI tạo)",
+    "imageCredit": "Ảnh do AI tạo (Gemini)",
+    "imageSource": "",
+    "imageLicense": "AI Generated",
+    "isAI": true
+  },
+  "cơm chiên": {
+    "image": "images/groups/com-chien.webp",
+    "imageAlt": "Ảnh món cơm chiên (Ảnh do AI tạo)",
+    "imageCredit": "Ảnh do AI tạo (Gemini)",
+    "imageSource": "",
+    "imageLicense": "AI Generated",
+    "isAI": true
+  },
+  "cơm niêu": {
+    "image": "images/groups/com-nieu.webp",
+    "imageAlt": "Ảnh món cơm niêu (Ảnh do AI tạo)",
+    "imageCredit": "Ảnh do AI tạo (Gemini)",
+    "imageSource": "",
+    "imageLicense": "AI Generated",
+    "isAI": true
+  },
+  "cơm gà": {
+    "image": "images/groups/com-ga.webp",
+    "imageAlt": "Ảnh món cơm gà (Ảnh do AI tạo)",
+    "imageCredit": "Ảnh do AI tạo (Gemini)",
+    "imageSource": "",
+    "imageLicense": "AI Generated",
+    "isAI": true
+  },
+  "đậu hũ": {
+    "image": "images/groups/dau-hu.webp",
+    "imageAlt": "Ảnh minh họa đậu hũ",
+    "imageCredit": "Henrysz",
+    "imageSource": "https://commons.wikimedia.org/wiki/File:Stinky_Tofu_Wuzhen.jpg",
+    "imageLicense": "CC BY-SA 4.0"
+  },
+  "bún bò": {
+    "image": "images/groups/bun-bo.webp",
+    "imageAlt": "Ảnh minh họa bún bò",
+    "imageCredit": "Minh28397",
+    "imageSource": "https://commons.wikimedia.org/wiki/File:B%C3%BAn_b%C3%B2_Hu%E1%BA%BF_minh28397.jpg",
+    "imageLicense": "CC BY-SA 4.0"
+  },
+  "bún cá": {
+    "image": "images/groups/bun-ca.webp",
+    "imageAlt": "Ảnh món bún cá (Ảnh do AI tạo)",
+    "imageCredit": "Ảnh do AI tạo (Gemini)",
+    "imageSource": "",
+    "imageLicense": "AI Generated",
+    "isAI": true
+  },
+  "bún đậu": {
+    "image": "images/groups/bun-dau.webp",
+    "imageAlt": "Ảnh món bún đậu (Ảnh do AI tạo)",
+    "imageCredit": "Ảnh do AI tạo (Gemini)",
+    "imageSource": "",
+    "imageLicense": "AI Generated",
+    "isAI": true
+  },
+  "bánh bao": {
+    "image": "images/groups/banh-bao.webp",
+    "imageAlt": "Ảnh món bánh bao (Ảnh do AI tạo)",
+    "imageCredit": "Ảnh do AI tạo (Gemini)",
+    "imageSource": "",
+    "imageLicense": "AI Generated",
+    "isAI": true
+  }
+}
